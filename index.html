@@ -549,8 +549,9 @@ async function cardTiles(c, box) {
     if (due > now) { mv = ymText(Math.max(0, full(now, due))); ms = 'до поверки (до ' + dueT + ') · поверен ' + esc(F.metro_date); }
     else { bad = true; mv = 'Просрочено на ' + ymText(Math.max(0, full(due, now))); ms = 'срок поверки был ' + dueT; }
   }
-  const lp = d.last_pay;
-  const lpMonths = lp && lp.from && lp.to ? (+lp.to.slice(0, 4) * 12 + +lp.to.slice(5, 7)) - (+lp.from.slice(0, 4) * 12 + +lp.from.slice(5, 7)) + 1 : 0;
+  const la = d.last_arch, lp0 = d.last_pay, useArch = la && (!lp0 || la.date > lp0.date);
+  const lp = useArch ? null : lp0, lpD = useArch ? la : lp0;
+  const lpMonths = useArch ? Math.round(la.months || 0) : lp && lp.from && lp.to ? (+lp.to.slice(0, 4) * 12 + +lp.to.slice(5, 7)) - (+lp.from.slice(0, 4) * 12 + +lp.from.slice(5, 7)) + 1 : 0;
   const wm = F.water_mode || '—';
   const meters = d.meters || [];
   const pr = d.parts || {}, rt = d.rates || {};
@@ -576,8 +577,8 @@ async function cardTiles(c, box) {
       </div></div></section>
     <section class="csect"><h3>💰 Состояние счёта</h3><div class="cgrid">
       ${tile('balance', 'Остаток сейчас (аванс + / долг −)', `<span class="${c.balance < -40 ? 'debt' : c.balance > 40 ? 'adv' : ''}">${c.balance > 0.4 ? '+' : c.balance < -0.4 ? '−' : ''}${lei(Math.abs(c.balance))}</span>`, owner ? '✎ поправка остатка с причиной' : '')}
-      <div class="ctile"><div class="ck">Последняя оплата${lp ? ' · ' + dmy(lp.date) : ''}</div><div class="cv">${lp ? lei(lp.amount) + ' лей' + (lpMonths ? ` <span style="font-size:16px;font-weight:normal">за ${lpMonths} мес.</span>` : '') : '—'}</div>
-        <div class="cs">${lp && lp.from ? 'с ' + ym(lp.from.slice(0, 7)).toLowerCase() + ' — по ' + ym(lp.to.slice(0, 7)).toLowerCase() : lp ? esc(lp.why || '') : 'оплат нет'}</div>
+      <div class="ctile"><div class="ck">Последняя оплата${lpD ? ' · ' + dmy(lpD.date) : ''}</div><div class="cv">${lpD ? lei(lpD.amount) + ' лей' + (lpMonths ? ` <span style="font-size:16px;font-weight:normal">за ${lpMonths} мес.</span>` : '') : '—'}</div>
+        <div class="cs">${useArch ? esc(la.why || '') : lp && lp.from ? 'с ' + ym(lp.from.slice(0, 7)).toLowerCase() + ' — по ' + ym(lp.to.slice(0, 7)).toLowerCase() : lp ? esc(lp.why || '') : 'оплат нет'}</div>
         <div class="cbtns"><a class="cbtn" href="#apt=${encodeURIComponent(c.apt)}&tab=debt">История платежей</a>${lp ? `<button class="cbtn" id="c_reprint">🖨 Квитанция</button>` : ''}</div></div>
       ${`<div class="ctile" data-k="water">${owner ? '<button class="cedit">✎</button>' : ''}<div class="ck">Вода</div>
         <div class="cv">${meters.length ? meters.map(m => (meters.length > 1 ? `<span style="font-size:14px;font-weight:normal">${esc(m.label)}:</span> ` : '') + String(m.last ?? '—').replace('.', ',') + ' м³').join('<br>') : '—'}</div>
