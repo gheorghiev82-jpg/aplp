@@ -123,6 +123,7 @@
   .ntext { white-space:pre-wrap; background:#fffbe6; border:1px solid #f0d878; border-radius:8px; padding:6px 8px; font-size:14px; margin-top:4px; }
   .ndesc { color:#1a56b8; cursor:help; }
   @media print { .bgrp { break-inside:avoid; } .bgrp:not([open]) table { display:none; } }
+  .pdfmode { border:0 !important; overflow:visible !important; } .pdfmode a { color:#000; text-decoration:none; }
   main:has(#ar_paper) { max-width:1280px; } #ar_paper { overflow-x:auto; } .rt.art { font-size:13px; } .rt.art td, .rt.art th { padding:3px 4px; } .rt.art th { white-space:normal; vertical-align:bottom; } .rt.art td { white-space:nowrap; } .rt.art td:nth-child(3) { white-space:normal; }
   @media print { .rt.art { font-size:8.5pt; } .rt.art td, .rt.art th { padding:2px 3px; } .btiles { break-inside:avoid; } }
   .paper { background:#fff; border:1px solid var(--b); border-radius:8px; padding:14px 16px; }
@@ -144,6 +145,21 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const sb = createClient('https://ustghvovjvwvrbqusank.supabase.co', 'sb_publishable_LD99Fa6nAobdPWSNFU-3yA__6FbEF23');
 const $ = (s) => document.querySelector(s);
+// сохранить блок страницы в PDF-файл (без окна печати)
+let PDFLIB = null;
+const loadPdfLib = () => PDFLIB || (PDFLIB = new Promise((ok, no) => {
+  const t = document.createElement('script'); t.src = 'https://cdn.jsdelivr.net/npm/html2pdf.js@0.10.2/dist/html2pdf.bundle.min.js';
+  t.onload = () => ok(window.html2pdf); t.onerror = () => { PDFLIB = null; no(new Error('Не удалось загрузить модуль PDF — проверьте интернет')); }; document.head.appendChild(t); }));
+async function savePdf(el, name, btn, wide) {
+  const old = btn.textContent; btn.disabled = true; btn.textContent = '⏳ Готовлю PDF…';
+  try {
+    const h2p = await loadPdfLib();
+    el.classList.add('pdfmode');
+    await h2p().set({ margin: 8, filename: name + '.pdf', image: { type: 'jpeg', quality: 0.95 }, html2canvas: { scale: 2, useCORS: true },
+      jsPDF: { unit: 'mm', format: 'a4', orientation: wide ? 'landscape' : 'portrait' }, pagebreak: { mode: ['css', 'legacy'], avoid: ['tr', '.btiles'] } }).from(el).save();
+  } catch (e) { alert(e.message || String(e)); }
+  el.classList.remove('pdfmode'); btn.disabled = false; btn.textContent = old;
+}
 const app = $('#app');
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const lei = (b) => (b / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -742,10 +758,11 @@ async function showReports(kind, arg) {
   app.innerHTML = `<div class="box noprint"><h2 style="margin-top:0">📊 Сбор отчётов</h2>
       <div class="tabs">${REPS.map(r => `<button data-r="${r.k}" class="${r.k === kind ? 'on' : ''}" title="${r.d}">${r.t}</button>`).join('')}</div>
       <div id="rp_flt"></div>
-      <p><button class="big" id="rp_print">🖨 Печать / PDF</button> <span class="muted">в окне печати можно выбрать «Сохранить как PDF»</span></p></div>
+      <p><button class="big" id="rp_print">🖨 Печать</button> <button class="big" id="rp_pdf" style="background:#b42318">📄 Сохранить PDF</button></p></div>
     <div class="paper" id="rp_paper"><p class="muted">Собираю отчёт…</p></div>`;
   document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { location.hash = 'reports=' + b.dataset.r; });
   $('#rp_print').onclick = () => window.print();
+  $('#rp_pdf').onclick = () => savePdf($('#rp_paper'), 'Отчёт ' + (REPS.find(r => r.k === kind) || {}).t + ' ' + isoOf(new Date()), $('#rp_pdf'), false);
   const paper = $('#rp_paper');
   const head = (title, sub, made) => `<table class="rhd"><tr><td><b>APLP 51/301</b><br>ул. Индепенденций, дом 14/1 и 14/2</td><td style="text-align:right">Составлено: ${made}</td></tr></table>
     <h2 style="margin:6px 0 2px">${title}</h2><div class="muted" style="margin-bottom:8px">${sub}</div>`;
@@ -1237,11 +1254,12 @@ async function showArchive(mon, f) {
         <label class="muted">Месяц<br><input type="month" id="ar_m" value="${mon}" min="2026-11" max="${today.slice(0, 7)}" style="font-size:17px;padding:6px"></label>
         <div class="tabs" style="margin:0">${[['all', 'Все квартиры'], ['paid', 'Оплатили'], ['unpaid', 'Не оплатили'], ['debt', 'С долгом на конец']].map(x => `<button data-f="${x[0]}" class="${x[0] === f ? 'on' : ''}">${x[1]}</button>`).join('')}</div>
       </div>
-      <p><button class="big" id="ar_print">🖨 Печать / PDF</button> <span class="muted">в окне печати можно выбрать «Сохранить как PDF»</span></p></div>
+      <p><button class="big" id="ar_print">🖨 Печать</button> <button class="big" id="ar_pdf" style="background:#b42318">📄 Сохранить PDF</button></p></div>
     <div class="paper" id="ar_paper"><p class="muted">Собираю ведомость…</p></div>`;
   $('#ar_m').onchange = () => go($('#ar_m').value, f);
   document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => go(mon, b.dataset.f));
   $('#ar_print').onclick = () => window.print();
+  $('#ar_pdf').onclick = () => savePdf($('#ar_paper'), 'Архив ' + mon.slice(5) + '.' + mon.slice(0, 4) + ({ all: '', paid: ' оплатили', unpaid: ' не оплатили', debt: ' с долгом' }[f] || ''), $('#ar_pdf'), true);
   const paper = $('#ar_paper');
   const { data, error } = await sb.rpc('aplp_month_archive', { p_month: mon + '-01' });
   if (error) return paper.innerHTML = `<p class="err">${esc(error.message)}</p>`;
