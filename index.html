@@ -107,7 +107,7 @@
   .bli input.bl_c { width:100%; font-size:16px; padding:5px; border:1px solid transparent; background:transparent; font-weight:bold; }
   .bli input.bl_c:hover, .bli input.bl_c:focus { border-color:var(--b); background:#fff; }
   .bli input.bl_a { width:120px; font-size:18px; padding:6px; text-align:right; border:1px solid #f2a65a; border-radius:6px; background:#fff8ef; }
-  .bli textarea.bl_n { width:100%; font-size:14px; margin-top:4px; padding:5px 7px; border:1px dashed #e2cf7a; border-radius:6px; background:#fffdf3; resize:vertical; }
+  .bli textarea.bl_n { width:100%; font-size:14px; margin-top:4px; padding:5px 7px; border:1px dashed #e2cf7a; border-radius:6px; background:#fffdf3; resize:none; overflow:hidden; line-height:1.35; }
   .bli td { vertical-align:top; }
   .bl_st { font-size:12px; min-height:14px; } .bl_st.ok { color:#1f7a4d; } .bl_st.err { color:#b42318; }
   @media print { .bli input, .bli textarea { border:none !important; background:none !important; } .bli textarea:placeholder-shown { display:none; } }
@@ -580,6 +580,7 @@ async function showBalance(mon) {
   const canNew = can && nextM <= isoOf(new Date()).slice(0, 7);
   const v = b => b == null ? '' : String(b / 100).replace('.', ',');
   const rowsOf = t => Math.max(1, String(t || '').split(String.fromCharCode(10)).length);
+  const autoH = el => { if (!el.offsetParent) return; el.style.height = 'auto'; el.style.height = (el.scrollHeight + 2) + 'px'; };
   const groups = BGR.map(([k, ic, t]) => ({ k, ic, t, items: d.items.filter(i => (i.grp || 'office') === k) }));
   const sum = a => a.reduce((s, i) => s + (i.amount || 0), 0);
   const itemRow = (i, gk) => can
@@ -606,7 +607,8 @@ async function showBalance(mon) {
       ${groups.map(g => (!can && !g.items.some(i => i.amount || i.note)) ? '' : `<details class="bgrp" data-g="${g.k}"${BAL_OPEN[g.k] ? ' open' : ''}><summary><span>${g.ic} ${g.t}</span><b class="gsum">${lei(sum(g.items))}</b></summary>
           <table>${g.items.map(i => itemRow(i, g.k)).join('')}${can ? `<tr class="noprint"><td colspan="2"><button class="cbtn badd">+ статья в «${g.t}»</button></td></tr>` : ''}</table></details>`).join('')}
     </div></div>`;
-  app.querySelectorAll('.bgrp').forEach(g => g.ontoggle = () => { BAL_OPEN[g.dataset.g] = g.open; });
+  app.querySelectorAll('.bgrp').forEach(g => g.ontoggle = () => { BAL_OPEN[g.dataset.g] = g.open; g.querySelectorAll('textarea').forEach(autoH); });
+  app.querySelectorAll('textarea').forEach(autoH);
   if ($('#bl_new')) $('#bl_new').onclick = async () => {
     const { data: nm, error: e } = await sb.rpc('aplp_bal_new_month'); if (e) return alert(e.message);
     location.hash = 'balance=' + nm;
@@ -636,7 +638,7 @@ async function showBalance(mon) {
   const bindRow = tr => {
     tr.dataset.saved = tr.querySelector('.bl_c').value.trim() + '|' + tr.querySelector('.bl_a').value.trim() + '|' + tr.querySelector('.bl_n').value;
     tr.querySelectorAll('input,textarea').forEach(i => {
-      i.oninput = () => { if (i.tagName === 'TEXTAREA') i.rows = rowsOf(i.value); recalc(); };
+      i.oninput = () => { if (i.tagName === 'TEXTAREA') autoH(i); recalc(); };
       i.onchange = () => saveRow(tr);
     });
   };
@@ -646,11 +648,11 @@ async function showBalance(mon) {
     mark($('#bl_colst'), !e, e ? e.message : '✓ сохранено');
   };
   $('#bl_col').oninput = recalc; $('#bl_col').onchange = saveCol;
-  $('#bl_coln').oninput = () => { $('#bl_coln').rows = rowsOf($('#bl_coln').value); }; $('#bl_coln').onchange = saveCol;
+  $('#bl_coln').oninput = () => autoH($('#bl_coln')); $('#bl_coln').onchange = saveCol;
   $('#bl_auto').onclick = () => { $('#bl_col').value = v(d.auto); recalc(); saveCol(); };
   app.querySelectorAll('.badd').forEach(b => b.onclick = () => {
     const t = document.createElement('tbody'); t.innerHTML = itemRow({}, b.closest('.bgrp').dataset.g);
-    const tr = t.firstElementChild; b.closest('tr').before(tr); bindRow(tr); (tr.querySelector('.bl_c').type === 'hidden' ? tr.querySelector('.bl_a') : tr.querySelector('.bl_c')).focus();
+    const tr = t.firstElementChild; b.closest('tr').before(tr); bindRow(tr); tr.querySelectorAll('textarea').forEach(autoH); (tr.querySelector('.bl_c').type === 'hidden' ? tr.querySelector('.bl_a') : tr.querySelector('.bl_c')).focus();
   });
 }
 
