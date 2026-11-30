@@ -1251,7 +1251,7 @@ async function showArchive(mon, f) {
   const go = (m, ff) => { location.hash = 'archive=' + m + (ff && ff !== 'all' ? '&f=' + ff : ''); };
   app.innerHTML = `<div class="box noprint"><h2 style="margin-top:0">🖨️ Архив за месяц</h2>
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
-        <label class="muted">Месяц<br><input type="month" id="ar_m" value="${mon}" min="2026-11" max="${today.slice(0, 7)}" style="font-size:17px;padding:6px"></label>
+        <label class="muted">Месяц<br><input type="month" id="ar_m" value="${mon}" min="2025-03" max="${today.slice(0, 7)}" style="font-size:17px;padding:6px"></label>
         <div class="tabs" style="margin:0">${[['all', 'Все квартиры'], ['paid', 'Оплатили'], ['unpaid', 'Не оплатили'], ['debt', 'С долгом на конец']].map(x => `<button data-f="${x[0]}" class="${x[0] === f ? 'on' : ''}">${x[1]}</button>`).join('')}</div>
       </div>
       <p><button class="big" id="ar_print">🖨 Печать</button> <button class="big" id="ar_pdf" style="background:#b42318">📄 Сохранить PDF</button></p></div>
@@ -1261,16 +1261,37 @@ async function showArchive(mon, f) {
   $('#ar_print').onclick = () => window.print();
   $('#ar_pdf').onclick = () => savePdf($('#ar_paper'), 'Архив ' + mon.slice(5) + '.' + mon.slice(0, 4) + ({ all: '', paid: ' оплатили', unpaid: ' не оплатили', debt: ' с долгом' }[f] || ''), $('#ar_pdf'), true);
   const paper = $('#ar_paper');
-  const { data, error } = await sb.rpc('aplp_month_archive', { p_month: mon + '-01' });
+  const old = mon < '2026-11';
+  const { data, error } = await sb.rpc(old ? 'aplp_month_archive_old' : 'aplp_month_archive', { p_month: mon + '-01' });
   if (error) return paper.innerHTML = `<p class="err">${esc(error.message)}</p>`;
   const all = data.rows;
-  const rows = all.filter(x => f === 'paid' ? x.paid > 0 : f === 'unpaid' ? !(x.paid > 0) : f === 'debt' ? x.end < -40 : true);
+  if (!all.length) return paper.innerHTML = `<p class="muted">За ${ym(mon).toLowerCase()} данных нет.</p>`;
+  const fin = all.filter(x => !old || x.last);
+  const paidApts = new Set(all.filter(x => x.paid > 0).map(x => x.apt));
+  const rows = all.filter(x => f === 'paid' ? x.paid > 0 : f === 'unpaid' ? !paidApts.has(x.apt) : f === 'debt' ? (!old || x.last) && x.end < -40 : true);
   const S = k => rows.reduce((a, x) => a + (+x[k] || 0), 0);
   const sg = v => v < -0.4 ? `<span class="debt">−${lei(-v)}</span>` : v > 0.4 ? `<span class="adv">+${lei(v)}</span>` : '0';
   const z = v => v ? lei(v) : '';
   const hasFee = rows.some(x => x.fee), hasOth = rows.some(x => x.other);
   const m3s = rows.reduce((a, x) => a + (+x.m3 || 0), 0);
-  const cols = [
+  const n3 = v => v ? String(Math.round(v * 1000) / 1000).replace('.', ',') : '';
+  const cols = old ? [
+    ['№', 'c', (x, i) => i + 1],
+    ['Кв.', 'c', x => `<a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a>${x.seq > 1 ? '<br><span class="muted" style="font-size:11px">' + x.seq + '-я опл.</span>' : ''}`],
+    ['Ф.И.О.', '', x => esc(x.name || '')],
+    ['Жиль&shy;цов', 'c', x => x.residents ?? ''],
+    ['Метраж, м²', 'r', x => x.area != null ? String(x.area).replace('.', ',') : ''],
+    ['На начало', 'r', x => sg(x.start)],
+    ['Показания воды', 'c', x => x.w_prev || x.w_cur ? esc(x.w_prev || '—') + ' → ' + esc(x.w_cur || '—') : ''],
+    ['Вода, м³', 'r', x => n3(x.m3)],
+    ['Вода, лей', 'r', x => z(x.water)],
+    ['Взнос в мес.', 'r', x => z(x.monthly)],
+    ['Неопл. мес.', 'c', x => x.months || ''],
+    ['Долг за взносы', 'r', x => z(x.fee_debt)],
+    ['К оплате', 'r', x => z(x.to_pay)],
+    ['Оплачено', 'r', x => x.paid ? '<b>' + lei(x.paid) + '</b>' : ''],
+    ['Дата оплаты', 'c', x => esc(x.dates || '')],
+    ['На конец', 'r', x => '<b>' + sg(x.end) + '</b>']] : [
     ['№', 'c', (x, i) => i + 1],
     ['Кв.', 'c', x => `<a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a>`],
     ['Ф.И.О.', '', x => esc(x.name || '')],
@@ -1284,17 +1305,17 @@ async function showArchive(mon, f) {
     ['Оплачено', 'r', x => x.paid ? '<b>' + lei(x.paid) + '</b>' : ''],
     ['Дата оплаты', 'c', x => esc(x.dates || '')],
     ['На конец месяца', 'r', x => '<b>' + sg(x.end) + '</b>']];
-  const foot = `<tr class="tot"><td colspan="5">Итого (${rows.length} кв.)</td><td class="r">${sg(S('start'))}</td>${hasFee ? `<td class="r">${lei(S('fee'))}</td>` : ''}
+  const foot = old ? `<tr class="tot"><td colspan="7">Итого (${rows.length} строк)</td><td class="r">${n3(m3s)}</td><td class="r">${lei(S('water'))}</td><td colspan="4"></td><td class="r">${lei(S('paid'))}</td><td colspan="2"></td></tr>` : `<tr class="tot"><td colspan="5">Итого (${rows.length} кв.)</td><td class="r">${sg(S('start'))}</td>${hasFee ? `<td class="r">${lei(S('fee'))}</td>` : ''}
     <td class="r">${String(Math.round(m3s * 1000) / 1000).replace('.', ',')}</td><td class="r">${lei(S('water'))}</td>${hasOth ? `<td class="r">${lei(S('other'))}</td>` : ''}
     <td class="r">${lei(S('paid'))}</td><td></td><td class="r">${sg(S('end'))}</td></tr>`;
-  const paidN = all.filter(x => x.paid > 0).length;
-  const debtEnd = all.reduce((a, x) => a + Math.max(0, -x.end), 0), advEnd = all.reduce((a, x) => a + Math.max(0, x.end), 0);
+  const paidN = paidApts.size, aptN = new Set(all.map(x => x.apt)).size;
+  const debtEnd = fin.reduce((a, x) => a + Math.max(0, -x.end), 0), advEnd = fin.reduce((a, x) => a + Math.max(0, x.end), 0);
   const fname = { all: '', paid: ' · только оплатившие', unpaid: ' · только не оплатившие', debt: ' · только с долгом на конец' }[f];
   paper.innerHTML = `<table class="rhd"><tr><td><b>APLP 51/301</b><br>ул. Индепенденций, дом 14/1 и 14/2</td><td style="text-align:right">Составлено: ${data.made}</td></tr></table>
     <h2 style="margin:6px 0 2px">Архив за ${ym(mon).toLowerCase()}</h2>
-    <div class="muted" style="margin-bottom:8px">Ведомость по квартирам${fname}. Остаток: «−» долг, «+» аванс.${mon === today.slice(0, 7) ? ' Месяц ещё идёт — цифры меняются с каждой оплатой.' : ''}</div>
+    <div class="muted" style="margin-bottom:8px">Ведомость по квартирам${fname}. Остаток: «−» долг, «+» аванс.${mon === today.slice(0, 7) ? ' Месяц ещё идёт — цифры меняются с каждой оплатой.' : ''}${old ? `<br><b style="color:#b26a00">Из старой таблицы (вкладка «${esc(data.tab || '')}») — цифры как были записаны, программа их не пересчитывает.</b>` : ''}</div>
     <div class="btiles">
-      <div class="btile"><div class="ck">Оплатили</div><div class="cv">${paidN} из ${all.length}</div></div>
+      <div class="btile"><div class="ck">Оплатили</div><div class="cv">${paidN} из ${aptN}</div></div>
       <div class="btile"><div class="ck">Собрано за месяц</div><div class="cv adv">${lei(all.reduce((a, x) => a + (+x.paid || 0), 0))}</div></div>
       <div class="btile"><div class="ck">Долги на конец</div><div class="cv debt">${lei(debtEnd)}</div></div>
       <div class="btile"><div class="ck">Авансы на конец</div><div class="cv adv">${lei(advEnd)}</div></div></div>
