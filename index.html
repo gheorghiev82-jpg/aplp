@@ -257,8 +257,9 @@ async function showCard(apt, tab) {
     </div>
     <div id="ctiles" class="noprint"></div>
     <div class="tabs">
-      <button data-t="debt" class="${tab !== 'hist' ? 'on' : ''}">Расшифровка долга</button>
-      ${canHist ? `<button data-t="hist" class="${tab === 'hist' ? 'on' : ''}">История</button>` : ''}
+      <button data-t="debt" class="${tab !== 'hist' && tab !== 'arch' ? 'on' : ''}">Расшифровка долга</button>
+      <button data-t="arch" class="${tab === 'arch' ? 'on' : ''}">Все оплаты и месяцы</button>
+      ${canHist ? `<button data-t="hist" class="${tab === 'hist' ? 'on' : ''}">История изменений</button>` : ''}
     </div>
     <div class="box" id="tabbody"></div>`;
   const pb = $('#paybtn'); if (pb) pb.onclick = () => { location.hash = 'apt=' + encodeURIComponent(apt) + '&tab=pay'; };
@@ -279,6 +280,7 @@ async function showCard(apt, tab) {
     </div>`;
     return;
   }
+  if (tab === 'arch') return cardArchive(c, body);
   if (tab === 'hist') {
     body.innerHTML = 'Загружаю историю…';
     const { data: h, error: he } = await sb.rpc('aplp_history', { p_apt: apt });
@@ -901,7 +903,7 @@ async function cardTiles(c, box) {
       ${tile('balance', 'Остаток сейчас (аванс + / долг −)', `<span class="${c.balance < -40 ? 'debt' : c.balance > 40 ? 'adv' : ''}">${c.balance > 0.4 ? '+' : c.balance < -0.4 ? '−' : ''}${lei(Math.abs(c.balance))}</span>`, owner ? '✎ поправка остатка с причиной' : '')}
       <div class="ctile"><div class="ck">Последняя оплата${lpD ? ' · ' + dmy(lpD.date) : ''}</div><div class="cv">${lpD ? lei(lpD.amount) + ' лей' + (lpMonths ? ` <span style="font-size:16px;font-weight:normal">за ${lpMonths} мес.</span>` : '') : '—'}</div>
         <div class="cs">${useArch ? esc(la.why || '') : lp && lp.from ? 'с ' + ym(lp.from.slice(0, 7)).toLowerCase() + ' — по ' + ym(lp.to.slice(0, 7)).toLowerCase() : lp ? esc(lp.why || '') : 'оплат нет'}</div>
-        <div class="cbtns"><a class="cbtn" href="#apt=${encodeURIComponent(c.apt)}&tab=debt">История платежей</a>${lp ? `<button class="cbtn" id="c_reprint">🖨 Квитанция</button>` : ''}</div></div>
+        <div class="cbtns"><a class="cbtn" href="#apt=${encodeURIComponent(c.apt)}&tab=arch">История платежей</a>${lp ? `<button class="cbtn" id="c_reprint">🖨 Квитанция</button>` : ''}</div></div>
       ${`<div class="ctile" data-k="water">${owner ? '<button class="cedit">✎</button>' : ''}<div class="ck">Вода</div>
         <div class="cv">${meters.length ? meters.map(m => (meters.length > 1 ? `<span style="font-size:14px;font-weight:normal">${esc(m.label)}:</span> ` : '') + String(m.last ?? '—').replace('.', ',') + ' м³').join('<br>') : '—'}</div>
         <div class="cs">${esc(wm)}${F.water_norm && /Нет/.test(wm) ? ` · ${F.water_norm} м³ × ${c.residents || 1} чел. в месяц` : ''}</div>
@@ -1241,6 +1243,37 @@ async function showTariffs() {
       showTariffs();
     };
   };
+}
+
+// ---------- карточка: все оплаты и месяцы ----------
+async function cardArchive(c, body) {
+  body.innerHTML = 'Загружаю…';
+  const { data: d, error } = await sb.rpc('aplp_apt_archive', { p_apt: c.apt });
+  if (error) return body.innerHTML = `<span class="err">${esc(error.message)}</span>`;
+  const today = isoOf(new Date());
+  const sg = v => v < -0.4 ? `<span class="debt">−${lei(-v)}</span>` : v > 0.4 ? `<span class="adv">+${lei(v)}</span>` : '0';
+  const z = v => v ? lei(v) : '';
+  const n3 = v => v ? String(Math.round(v * 1000) / 1000).replace('.', ',') : '';
+  const P = d.pays, M = d.months;
+  const ok = P.filter(x => x.status === 'действует' && x.amount > 0);
+  const bad = x => x.date < '2018-01-01' || x.date > today;
+  body.innerHTML = `<h3 style="margin-top:0">💵 Все оплаты</h3>
+    <p class="muted">${P.length ? `Всего ${ok.length} оплат на ${lei(ok.reduce((a, x) => a + x.amount, 0))} лей, с ${dmy(ok.length ? ok[ok.length - 1].date : P[P.length - 1].date)}. До ноября 2026 — из «Журнала оплат» старой таблицы.` : 'Оплат нет.'}</p>
+    ${P.length ? `<table class="rt"><tr><th>Дата</th><th class="r">Сумма, лей</th><th>За что</th><th>Вода</th><th>Отметки</th></tr>
+    ${P.map(x => `<tr${x.status !== 'действует' ? ' style="color:#8a94a3;text-decoration:line-through"' : ''}>
+      <td style="white-space:nowrap">${dmy(x.date)}${bad(x) ? '<br><b style="color:#b42318;font-size:12px">⚠ дата с ошибкой в таблице</b>' : ''}</td>
+      <td class="r"><b>${lei(x.amount)}</b></td>
+      <td>${esc(x.period || (x.months ? x.months + ' мес.' : ''))}</td>
+      <td style="white-space:nowrap">${esc(x.water || '')}</td>
+      <td class="muted" style="font-size:14px">${x.receipt ? 'квит. № ' + x.receipt + ' · ' : ''}${x.status !== 'действует' ? '<b>' + esc(x.status) + '</b> · ' : ''}${x.src === 'app' ? 'программа' : 'таблица'}${x.comment ? ' · ' + esc(x.comment) : ''}</td></tr>`).join('')}</table>` : ''}
+    <h3>📅 По месяцам (из старой таблицы)</h3>
+    <p class="muted">Строки из месячных вкладок как были записаны. С ноября 2026 месяцы считает программа — см. «Расшифровка долга» и «Архив за месяц».</p>
+    ${M.length ? `<div style="overflow-x:auto"><table class="rt" style="font-size:14px"><tr><th>Месяц</th><th>Жиль&shy;цов</th><th class="r">На начало</th><th>Показания воды</th><th class="r">м³</th><th class="r">Вода, лей</th>
+      <th class="r">Взнос в мес.</th><th>Неопл. мес.</th><th class="r">К оплате</th><th class="r">Оплачено</th><th>Дата оплаты</th><th class="r">На конец</th></tr>
+    ${M.map(x => `<tr><td style="white-space:nowrap"><a href="#archive=${x.ym}">${ym(x.ym)}</a>${x.seq > 1 ? '<br><span class="muted" style="font-size:12px">' + esc(x.name || '') + '</span>' : ''}</td><td class="c">${x.residents ?? ''}</td>
+      <td class="r">${sg(x.start)}</td><td class="c" style="white-space:nowrap">${x.w_prev || x.w_cur ? esc(x.w_prev || '—') + ' → ' + esc(x.w_cur || '—') : ''}</td>
+      <td class="r">${n3(x.m3)}</td><td class="r">${z(x.water)}</td><td class="r">${z(x.monthly)}</td><td class="c">${x.months || ''}</td>
+      <td class="r">${z(x.to_pay)}</td><td class="r">${x.paid ? '<b>' + lei(x.paid) + '</b>' : ''}</td><td class="c">${esc(x.date || '')}</td><td class="r"><b>${sg(x.end)}</b></td></tr>`).join('')}</table></div>` : '<p class="muted">Строк нет.</p>'}`;
 }
 
 // ---------- архив за месяц ----------
