@@ -93,7 +93,8 @@
   .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px; }
   .tile { display:flex; gap:14px; background:#fff; border:1px solid var(--b); border-top:6px solid; border-radius:12px; padding:16px; text-decoration:none; color:var(--ink); box-shadow:0 2px 6px rgba(0,0,0,.06); min-height:150px; }
   .tile.soon { opacity:.55; }
-  @media (min-width:760px) { .tiles { grid-template-columns:repeat(3, 1fr); } .tiles .tile:first-child { grid-row:span 3; flex-direction:column; align-items:flex-start; padding:22px; } .tiles .tile:first-child .ti { flex:0 0 96px; width:96px; height:96px; font-size:48px; } .tiles .tile:first-child .tt2 { flex:1; } .tiles .tile:first-child .tt2 b { font-size:28px; } .tiles .tile:first-child .tt2 span { font-size:18px; } .tiles .tile:first-child .tt2 i { font-size:18px; } }
+  body:has(.tiles) { background:#1e293b; }
+  @media (min-width:760px) { .tiles { grid-template-columns:repeat(3, 1fr); } .tiles .tile:first-child { grid-row:span 2; flex-direction:column; align-items:flex-start; padding:22px; } .tiles .tile:first-child .ti { flex:0 0 96px; width:96px; height:96px; font-size:48px; } .tiles .tile:first-child .tt2 { flex:1; } .tiles .tile:first-child .tt2 b { font-size:28px; } .tiles .tile:first-child .tt2 span { font-size:18px; } .tiles .tile:first-child .tt2 i { font-size:18px; } }
   .tile .ti { flex:0 0 64px; height:64px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:30px; }
   .tile .tt2 { display:flex; flex-direction:column; gap:6px; } .tile .tt2 b { font-size:20px; } .tile .tt2 span { color:var(--muted); font-size:15px; } .tile .tt2 i { font-style:normal; font-weight:bold; font-size:15px; margin-top:auto; }
   .bi.wrap .bro, .bi.wrap .bru { display:block; } .bi.wrap .bsep { display:none; }
@@ -902,8 +903,9 @@ async function cardTiles(c, box) {
       </div></div></section>
     <section class="csect"><h3>💰 Состояние счёта</h3><div class="cgrid">
       ${tile('balance', 'Остаток сейчас (аванс + / долг −)', `<span class="${c.balance < -40 ? 'debt' : c.balance > 40 ? 'adv' : ''}">${c.balance > 0.4 ? '+' : c.balance < -0.4 ? '−' : ''}${lei(Math.abs(c.balance))}</span>`, owner ? '✎ поправка остатка с причиной' : '')}
-      <div class="ctile"><div class="ck">Последняя оплата${lpD ? ' · ' + dmy(lpD.date) : ''}</div><div class="cv">${lpD ? lei(lpD.amount) + ' лей' + (lpMonths ? ` <span style="font-size:16px;font-weight:normal">за ${lpMonths} мес.</span>` : '') : '—'}</div>
-        <div class="cs">${useArch ? esc(la.why || '') : lp && lp.from ? 'с ' + ym(lp.from.slice(0, 7)).toLowerCase() + ' — по ' + ym(lp.to.slice(0, 7)).toLowerCase() : lp ? esc(lp.why || '') : 'оплат нет'}</div>
+      <div class="ctile"><div class="ck">Последняя оплата${lpD ? ' · ' + dmy(lpD.date) : d.last_sheet ? ' · ' + esc(d.last_sheet) : ''}</div><div class="cv">${lpD ? lei(lpD.amount) + ' лей' + (lpMonths ? ` <span style="font-size:16px;font-weight:normal">за ${lpMonths} мес.</span>` : '') : '—'}</div>
+        <div class="cs">${useArch ? esc(la.why || '') : lp && lp.from ? 'с ' + ym(lp.from.slice(0, 7)).toLowerCase() + ' — по ' + ym(lp.to.slice(0, 7)).toLowerCase() : lp ? esc(lp.why || '') : d.last_sheet ? 'по старой таблице (в журнале оплат записи нет)' : 'оплат нет'}</div>
+        ${d.last_wo && (!lpD || d.last_wo.date > lpD.date) ? `<div class="cs" style="color:#1f7a4d;font-weight:bold">Списано с аванса · ${dmy(d.last_wo.date)}<br>${esc(d.last_wo.why || '')}</div>` : ''}
         <div class="cbtns"><a class="cbtn" href="#apt=${encodeURIComponent(c.apt)}&tab=arch">История платежей</a>${lp ? `<button class="cbtn" id="c_reprint">🖨 Квитанция</button>` : ''}</div></div>
       ${`<div class="ctile" data-k="water">${owner ? '<button class="cedit">✎</button>' : ''}<div class="ck">Вода</div>
         <div class="cv">${meters.length ? meters.map(m => (meters.length > 1 ? `<span style="font-size:14px;font-weight:normal">${esc(m.label)}:</span> ` : '') + String(m.last ?? '—').replace('.', ',') + ' м³').join('<br>') : '—'}</div>
