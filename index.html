@@ -484,7 +484,7 @@ async function showCash(from, to, apt) {
 const TILES = [
   { t: 'Карточка квартиры', d: 'оплаты, вода, долги, квитанция', c: '#1a56b8', i: '🏠', h: 'list' },
   { t: 'Оплаты и касса', d: 'все оплаты за день или период, счётчик купюр, закрытие кассы, сторно', c: '#1f7a4d', i: '💵', h: 'cash' },
-  { t: 'Изменения тарифов', d: 'цены по периодам', c: '#6f42c1', i: '🏷️', h: '' },
+  { t: 'Изменения тарифов', d: 'цены по периодам', c: '#6f42c1', i: '🏷️', h: 'tariffs' },
   { t: 'Показания счётчиков воды', d: 'внести до оплаты', c: '#0891b2', i: '💧', h: '' },
   { t: 'Дополнительные сборы', d: 'разовый сбор со всех квартир', c: '#be185d', i: '✉️', h: '' },
   { t: 'Создание архива за месяц', d: 'квитанции всех квартир — печать и PDF', c: '#475569', i: '🖨️', h: '' },
@@ -496,9 +496,92 @@ function showHome() {
       <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div>`;
 }
 
+// ---------- тарифы ----------
+const TUNIT = { water: 'лей за 1 м³', area: 'лей за 1 м²', repair: 'лей с квартиры', garbage: 'лей с 1 человека', hoz: 'лей с квартиры' };
+const ymOf = d => d.slice(5, 7) + '.' + d.slice(0, 4);
+async function showTariffs() {
+  app.innerHTML = '<div class="box">Загружаю…</div>';
+  const { data, error } = await sb.rpc('aplp_tariffs');
+  if (error) return app.innerHTML = `<div class="box err">${esc(error.message)}</div>`;
+  const owner = ME && ME.role === 'owner';
+  const today = isoOf(new Date());
+  const S = data.services;
+  const hist = [];
+  S.forEach(s => s.history.forEach((h, i) => hist.push({ s, h, prev: s.history[i + 1] })));
+  hist.sort((a, b) => (a.h.from < b.h.from ? 1 : a.h.from > b.h.from ? -1 : 0));
+  app.innerHTML = `<div class="box"><h2 style="margin-top:0">🏷️ Тарифы</h2>
+      <p class="muted">Месяц — это месяц, ЗА который платят. Уже начисленные месяцы и сделанные оплаты при смене цены не меняются.</p>
+      <table><tr><th>Услуга</th><th class="r">Цена сейчас</th><th>Действует с</th><th>Квартиры с особой суммой</th></tr>
+      ${S.map(s => {
+        const cur = s.history.find(h => h.from <= today) || s.history[s.history.length - 1];
+        const next = s.history.filter(h => h.from > today).reverse();
+        return `<tr><td><b>${esc(s.name)}</b><br><span class="muted">${esc(s.name_ro)} · ${TUNIT[s.code]}</span></td>
+          <td class="r"><b style="font-size:20px">${cur ? lei(cur.price) : '—'}</b>${next.map(h => `<br><b style="color:#b26a00">с ${ymOf(h.from)}: ${lei(h.price)}</b>`).join('')}</td>
+          <td>${cur ? ymOf(cur.from) : ''}</td>
+          <td>${s.code === 'water' ? '<span class="muted">—</span>' : s.special.length
+            ? s.special.length + ' кв.: ' + s.special.map(x => `<a href="#apt=${encodeURIComponent(x.apt)}">${esc(x.apt)}</a> (${lei(x.amount)})`).join(', ')
+            : 'нет'}</td></tr>`;
+      }).join('')}</table></div>
+    ${owner ? `<div class="box pay"><h3 style="margin-top:0">Новая цена</h3>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label class="muted">Услуга<br><select id="t_code" style="font-size:18px;padding:8px">${S.map(s => `<option value="${s.code}">${esc(s.name)}</option>`).join('')}</select></label>
+        <label class="muted">Новая цена, <span id="t_unit"></span><br><input id="t_price" class="must" inputmode="decimal" style="width:130px;font-size:18px;padding:8px"></label>
+        <label class="muted">С какого месяца<br><input id="t_from" class="must" type="month" style="font-size:18px;padding:8px"></label>
+      </div>
+      <p><input id="t_note" placeholder="Комментарий (например: решение собрания от …)" style="width:100%;font-size:17px;padding:8px"></p>
+      <p><button class="big" id="t_check">Проверить</button> <span class="err" id="t_err"></span></p>
+      <div id="t_prev"></div></div>` : ''}
+    <div class="box"><h3 style="margin-top:0">История изменений</h3>
+      <table><tr><th>С месяца</th><th>Услуга</th><th class="r">Цена</th><th>Комментарий</th><th>Записано</th></tr>
+      ${hist.map(x => `<tr><td><b>${ymOf(x.h.from)}</b></td><td>${esc(x.s.name)}</td>
+        <td class="r">${x.prev ? '<span class="muted">' + lei(x.prev.price) + ' → </span>' : ''}<b>${lei(x.h.price)}</b></td>
+        <td class="muted">${esc(x.h.note || '')}</td><td class="muted">${esc(x.h.at || '')}</td></tr>`).join('')}</table></div>`;
+  if (!owner) return;
+  const minOf = c => (c === 'water' ? data.min_water : data.min_fee).slice(0, 7);
+  const setCode = () => {
+    const c = $('#t_code').value;
+    $('#t_unit').textContent = TUNIT[c];
+    $('#t_from').min = minOf(c);
+    if (!$('#t_from').value || $('#t_from').value < minOf(c)) $('#t_from').value = minOf(c);
+    $('#t_prev').innerHTML = '';
+  };
+  $('#t_code').onchange = setCode; setCode();
+  ['#t_price', '#t_from'].forEach(k => { $(k).oninput = () => { $('#t_prev').innerHTML = ''; }; });
+  const call = async apply => {
+    const c = $('#t_code').value, price = parseFloat($('#t_price').value.replace(',', '.')), from = $('#t_from').value;
+    $('#t_err').textContent = '';
+    if (!(price >= 0)) return $('#t_err').textContent = 'Укажите новую цену';
+    if (!from) return $('#t_err').textContent = 'Укажите месяц';
+    const { data: r, error: e } = await sb.rpc('aplp_tariff_change', { p_code: c, p_price: price, p_from: from + '-01', p_note: $('#t_note').value, p_apply: apply });
+    if (e) { $('#t_prev').innerHTML = ''; return $('#t_err').textContent = e.message; }
+    return r;
+  };
+  $('#t_check').onclick = async () => {
+    const r = await call(false); if (!r) return;
+    const name = S.find(s => s.code === r.code).name;
+    let h = `<p style="font-size:19px"><b>${esc(name)}: ${lei(r.old || 0)} → ${lei(r.price)}</b> ${TUNIT[r.code]}, с <b>${ymOf(r.from)}</b>.</p>`;
+    if (r.code === 'water') h += '<p>Новая цена будет в оплатах за воду начиная с этого месяца.</p>';
+    else {
+      h += `<p>Месячный взнос изменится у <b>${r.apts}</b> кв., всего ${r.delta >= 0 ? '+' : '−'}${lei(Math.abs(r.delta))} лей в месяц.</p>`;
+      if (r.examples.length) h += '<p class="muted">Например: ' + r.examples.map(x => `кв. ${esc(x.apt)}: ${lei(x.old_fee)} → <b>${lei(x.new_fee)}</b>`).join('; ') + '.</p>';
+      if (r.special) h += `<p>Квартиры с особой суммой (${r.special}) не меняются.</p>`;
+      if (r.prepaid.length) h += '<p>Оплатили вперёд — за уже оплаченные месяцы цена остаётся старой: ' + r.prepaid.map(x => `кв. ${esc(x.apt)} (по ${x.pt})`).join(', ') + '.</p>';
+    }
+    h += '<p><button class="big green" id="t_apply">Записать новую цену</button></p>';
+    $('#t_prev').innerHTML = `<div style="border:2px solid #b26a00;border-radius:10px;padding:10px 14px;background:#fffaf0">${h}</div>`;
+    $('#t_apply').onclick = async () => {
+      $('#t_apply').disabled = true;
+      const r2 = await call(true);
+      if (!r2) { $('#t_apply').disabled = false; return; }
+      showTariffs();
+    };
+  };
+}
+
 // ---------- навигация ----------
 async function route() {
   const p = new URLSearchParams(location.hash.slice(1));
+  if (p.has('tariffs')) return showTariffs();
   if (p.has('cash')) return showCash(p.get('cash'), p.get('to'), p.get('apt'));
   if (p.has('journal')) return showCash(p.get('journal'), p.get('to'), p.get('apt'));
   if (p.has('list')) return showList();
