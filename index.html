@@ -358,7 +358,20 @@ function showReceipt(c, r, x) {
   const pt = c.paid_through || '0000-00';
   const feeLines = (c.lines || []).filter(l => l.t === 'c' && l.s === 'fee' && l.d.slice(0, 7) > pt);
   const fees = Math.min(debt, Math.max(0, feeLines.reduce((a, l) => a + l.amt, 0)));
-  const startBal = -(debt - fees) + adv;            // остаток на начало без взносов
+  // неоплаченные доп. сборы — отдельными строками (старые сначала, не больше оставшегося долга)
+  const xs = {};
+  (c.lines || []).filter(l => l.t === 'c' && l.s === 'extra').forEach(l => {
+    const m = /^Доп. сбор: (.*) [/] (.*)$/.exec(l.why || ''), mc = /^Отмена доп. сбора «(.*)»/.exec(l.why || '');
+    const k = m ? m[1] : mc ? mc[1] : l.why;
+    xs[k] = xs[k] || { ru: k, ro: m ? m[2] : k, amt: 0, d: l.d };
+    if (m) xs[k].ro = m[2];
+    xs[k].amt += l.amt;
+  });
+  let room = Math.max(0, debt - fees);
+  const extras = Object.values(xs).filter(x => x.amt > 0).sort((a, b) => (a.d < b.d ? -1 : 1))
+    .map(x => { const a = Math.min(x.amt, room); room -= a; return Object.assign({}, x, { amt: a }); }).filter(x => x.amt > 0);
+  const extraSum = extras.reduce((a, x) => a + x.amt, 0);
+  const startBal = -(debt - fees - extraSum) + adv;  // остаток на начало без взносов и доп. сборов
   const feePart = fees + (x.ahead || 0);
   const toPay = (debt - fees) - adv + (r.water || 0) + feePart;
   const m3 = r.water_m3 || 0;
@@ -377,6 +390,7 @@ function showReceipt(c, r, x) {
   const per = r.period_to ? bi(`Perioada: ${roYm(r.period_from)} – ${roYm(r.period_to)}`, `Период: ${ruYm(r.period_from)} – ${ruYm(r.period_to)}`) : bi('Perioada: —', 'Период: —');
   const pay = [
     [bi('Sold la început', 'Остаток на начало'), sgn(startBal)],
+    ...extras.map(x => [bi(esc(x.ro), esc(x.ru)), lei(x.amt) + ' lei']),
     [bi('Apă', 'Вода'), lei(r.water || 0) + ' lei', String(m3).replace('.', ',') + ' m³'],
     [bi('Luni de cotizație', 'Мес. взносов'), lei(feePart) + ' lei', x.months || 0],
     [bi('De plată', 'К оплате'), '<b>' + lei(Math.max(0, toPay)) + ' lei</b>'],
