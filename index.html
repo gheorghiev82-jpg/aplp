@@ -123,6 +123,7 @@
   .ntext { white-space:pre-wrap; background:#fffbe6; border:1px solid #f0d878; border-radius:8px; padding:6px 8px; font-size:14px; margin-top:4px; }
   .ndesc { color:#1a56b8; cursor:help; }
   @media print { .bgrp { break-inside:avoid; } .bgrp:not([open]) table { display:none; } }
+  @media print { .rt.art { font-size:8.5pt; } .rt.art td, .rt.art th { padding:2px 3px; } .btiles { break-inside:avoid; } }
   .paper { background:#fff; border:1px solid var(--b); border-radius:8px; padding:14px 16px; }
   .rhd { width:100%; border-bottom:2px solid #000; margin-bottom:4px; font-size:14px; }
   .rt { width:100%; border-collapse:collapse; font-size:15px; }
@@ -557,7 +558,7 @@ const TILES = [
   { t: 'Изменения тарифов', d: 'цены по периодам', c: '#6f42c1', i: '🏷️', h: 'tariffs' },
   { t: 'Показания счётчиков воды', d: 'внести до оплаты', c: '#0891b2', i: '💧', h: 'readings' },
   { t: 'Дополнительные сборы', d: 'разовый сбор со всех квартир', c: '#be185d', i: '✉️', h: 'extra' },
-  { t: 'Создание архива за месяц', d: 'квитанции всех квартир — печать и PDF', c: '#475569', i: '🖨️', h: '' },
+  { t: 'Архив за месяц', d: 'ведомость всех квартир: начало, вода, оплаты, конец — печать и PDF', c: '#475569', i: '🖨️', h: 'archive' },
   { t: 'Баланс / Бухгалтерия', d: 'приход и расход ассоциации', c: '#d9a400', i: '⚖️', h: 'balance' },
   { t: 'Сбор отчётов', d: 'должники, плательщики, авансы, вода', c: '#7b8794', i: '📊', h: 'reports' }];
 function showHome() {
@@ -1224,6 +1225,64 @@ async function showTariffs() {
   };
 }
 
+// ---------- архив за месяц ----------
+async function showArchive(mon, f) {
+  const today = isoOf(new Date());
+  mon = mon && mon.length === 7 && mon[4] === '-' && !isNaN(+mon.slice(0, 4)) && !isNaN(+mon.slice(5)) ? mon : today.slice(0, 7);
+  f = f || 'all';
+  const go = (m, ff) => { location.hash = 'archive=' + m + (ff && ff !== 'all' ? '&f=' + ff : ''); };
+  app.innerHTML = `<div class="box noprint"><h2 style="margin-top:0">🖨️ Архив за месяц</h2>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label class="muted">Месяц<br><input type="month" id="ar_m" value="${mon}" min="2026-11" max="${today.slice(0, 7)}" style="font-size:17px;padding:6px"></label>
+        <div class="tabs" style="margin:0">${[['all', 'Все квартиры'], ['paid', 'Оплатили'], ['unpaid', 'Не оплатили'], ['debt', 'С долгом на конец']].map(x => `<button data-f="${x[0]}" class="${x[0] === f ? 'on' : ''}">${x[1]}</button>`).join('')}</div>
+      </div>
+      <p><button class="big" id="ar_print">🖨 Печать / PDF</button> <span class="muted">в окне печати можно выбрать «Сохранить как PDF»</span></p></div>
+    <div class="paper" id="ar_paper"><p class="muted">Собираю ведомость…</p></div>`;
+  $('#ar_m').onchange = () => go($('#ar_m').value, f);
+  document.querySelectorAll('[data-f]').forEach(b => b.onclick = () => go(mon, b.dataset.f));
+  $('#ar_print').onclick = () => window.print();
+  const paper = $('#ar_paper');
+  const { data, error } = await sb.rpc('aplp_month_archive', { p_month: mon + '-01' });
+  if (error) return paper.innerHTML = `<p class="err">${esc(error.message)}</p>`;
+  const all = data.rows;
+  const rows = all.filter(x => f === 'paid' ? x.paid > 0 : f === 'unpaid' ? !(x.paid > 0) : f === 'debt' ? x.end < -40 : true);
+  const S = k => rows.reduce((a, x) => a + (+x[k] || 0), 0);
+  const sg = v => v < -0.4 ? `<span class="debt">−${lei(-v)}</span>` : v > 0.4 ? `<span class="adv">+${lei(v)}</span>` : '0';
+  const z = v => v ? lei(v) : '';
+  const hasFee = rows.some(x => x.fee), hasOth = rows.some(x => x.other);
+  const m3s = rows.reduce((a, x) => a + (+x.m3 || 0), 0);
+  const cols = [
+    ['№', 'c', (x, i) => i + 1],
+    ['Кв.', 'c', x => `<a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a>`],
+    ['Ф.И.О.', '', x => esc(x.name || '')],
+    ['Жильцов', 'c', x => x.residents ?? ''],
+    ['Метраж, м²', 'r', x => x.area != null ? String(x.area).replace('.', ',') : ''],
+    ['На начало месяца', 'r', x => sg(x.start)],
+    ...(hasFee ? [['Взносы', 'r', x => z(x.fee)]] : []),
+    ['Вода, м³', 'r', x => x.m3 ? String(Math.round(x.m3 * 1000) / 1000).replace('.', ',') : ''],
+    ['Вода, лей', 'r', x => z(x.water)],
+    ...(hasOth ? [['Прочее', 'r', x => z(x.other)]] : []),
+    ['Оплачено', 'r', x => x.paid ? '<b>' + lei(x.paid) + '</b>' : ''],
+    ['Дата оплаты', 'c', x => esc(x.dates || '')],
+    ['На конец месяца', 'r', x => '<b>' + sg(x.end) + '</b>']];
+  const foot = `<tr class="tot"><td colspan="5">Итого (${rows.length} кв.)</td><td class="r">${sg(S('start'))}</td>${hasFee ? `<td class="r">${lei(S('fee'))}</td>` : ''}
+    <td class="r">${String(Math.round(m3s * 1000) / 1000).replace('.', ',')}</td><td class="r">${lei(S('water'))}</td>${hasOth ? `<td class="r">${lei(S('other'))}</td>` : ''}
+    <td class="r">${lei(S('paid'))}</td><td></td><td class="r">${sg(S('end'))}</td></tr>`;
+  const paidN = all.filter(x => x.paid > 0).length;
+  const debtEnd = all.reduce((a, x) => a + Math.max(0, -x.end), 0), advEnd = all.reduce((a, x) => a + Math.max(0, x.end), 0);
+  const fname = { all: '', paid: ' · только оплатившие', unpaid: ' · только не оплатившие', debt: ' · только с долгом на конец' }[f];
+  paper.innerHTML = `<table class="rhd"><tr><td><b>APLP 51/301</b><br>ул. Индепенденций, дом 14/1 и 14/2</td><td style="text-align:right">Составлено: ${data.made}</td></tr></table>
+    <h2 style="margin:6px 0 2px">Архив за ${ym(mon).toLowerCase()}</h2>
+    <div class="muted" style="margin-bottom:8px">Ведомость по квартирам${fname}. Остаток: «−» долг, «+» аванс.${mon === today.slice(0, 7) ? ' Месяц ещё идёт — цифры меняются с каждой оплатой.' : ''}</div>
+    <div class="btiles">
+      <div class="btile"><div class="ck">Оплатили</div><div class="cv">${paidN} из ${all.length}</div></div>
+      <div class="btile"><div class="ck">Собрано за месяц</div><div class="cv adv">${lei(all.reduce((a, x) => a + (+x.paid || 0), 0))}</div></div>
+      <div class="btile"><div class="ck">Долги на конец</div><div class="cv debt">${lei(debtEnd)}</div></div>
+      <div class="btile"><div class="ck">Авансы на конец</div><div class="cv adv">${lei(advEnd)}</div></div></div>
+    <table class="rt art"><tr>${cols.map(c => `<th class="${c[1]}">${c[0]}</th>`).join('')}</tr>` +
+    rows.map((r, i) => `<tr>${cols.map(c => `<td class="${c[1]}">${c[2](r, i)}</td>`).join('')}</tr>`).join('') + foot + '</table>';
+}
+
 // ---------- навигация ----------
 async function route() {
   const p = new URLSearchParams(location.hash.slice(1));
@@ -1231,6 +1290,7 @@ async function route() {
   if (p.has('extra')) return showExtra();
   if (p.has('balance')) return showBalance(p.get('balance'));
   if (p.has('reports')) return showReports(p.get('reports'), p.get('arg'));
+  if (p.has('archive')) return showArchive(p.get('archive'), p.get('f'));
   if (p.has('readings')) return showReadings(p.get('readings'));
   if (p.has('cash')) return showCash(p.get('cash'), p.get('to'), p.get('apt'));
   if (p.has('journal')) return showCash(p.get('journal'), p.get('to'), p.get('apt'));
