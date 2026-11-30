@@ -59,6 +59,8 @@
   .rc td.n { text-align:right; white-space:nowrap; } .rc tr.t td { font-weight:bold; border-top:1.5px solid #555; }
   .rc .pay td.n { font-size:16px; } .rc .mrow { display:flex; align-items:baseline; } .rc .mrow .ml { white-space:nowrap; }
   .rc .mrow .mm { flex:1; text-align:center; font-size:16px; font-weight:bold; } .rc .mrow .mv { font-size:16px; white-space:nowrap; } .rc .per { font-size:14px; }
+  .bi.wrap .bro, .bi.wrap .bru { display:block; } .bi.wrap .bsep { display:none; }
+  .rcwrap.measure .rc { width:210mm; max-width:none; font-size:13pt; }
   @page { size:A4 portrait; margin:0; }
   @media print { header, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } }
   @media print { .rc { height:148.5mm; max-width:none; width:210mm; border:0; overflow:hidden; font-size:13pt; } .rc + .rc { border-top:1px dashed #666; } main { padding:0; max-width:none; } }
@@ -290,6 +292,17 @@ const bld = (apt) => { const n = parseInt(apt, 10); return n >= 200 ? '14/1' : n
 const RU_MONTHS = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 const ruYm = (s) => { if (!s) return ''; const [y, m] = s.split('-'); return RU_MONTHS[+m - 1] + ' ' + y; };
 
+const bi = (ro, ru) => `<span class="bi"><span class="bro">${ro}</span><span class="bsep"> / </span><span class="bru">${ru}</span></span>`;
+// если «рум. / рус.» не помещается в одну строку — румынский сверху, русский снизу
+function fitBi(root) {
+  root.querySelectorAll('.bi').forEach(e => e.classList.remove('wrap'));
+  root.querySelectorAll('.bi').forEach(e => { if (e.getClientRects().length > 1) e.classList.add('wrap'); });
+}
+window.addEventListener('beforeprint', () => {
+  const w = document.querySelector('.rcwrap'); if (!w) return;
+  w.classList.add('measure'); fitBi(w); w.classList.remove('measure');
+});
+
 function showReceipt(c, r, x) {
   const info = x.info || {}, fi = info.fee_items || {};
   const bal = r.balance ?? 0;
@@ -309,37 +322,39 @@ function showReceipt(c, r, x) {
   const wline = /напрямую/.test(wm) ? 'direct la Apa Canal / напрямую в Apa Canal'
     : !info.meters?.length && info.norm ? 'fără contor / без счётчика: ' + (num(info.norm) * (info.residents || 1)) + ' m³/lună / м³/мес'
     : (x.readings || []).map(m => (x.readings.length > 1 ? esc(m.label) + ' ' : '') + m.value).join(', ') + ' m³';
+  const ar = info.area ? ` (${String(info.area).replace('.', ',')} m² × ${lei(fi.rate || 0)})` : '';
   const feeRows = [
-    ['Suprafața / Метраж' + (info.area ? ` (${String(info.area).replace('.', ',')} m² × ${lei(fi.rate || 0)})` : ''), fi.area_cost],
-    ['Fond de reparație / Ремонт', fi.repair],
-    ['Salubritate / Вывоз мусора' + (info.residents ? ` (${info.residents} pers. / чел.)` : ''), fi.garbage],
-    ['Cheltuieli gospodărești / Хоз. расходы', fi.hoz]].filter(z => z[1]);
+    [bi('Suprafața' + ar, 'Метраж' + ar.replace('m²', 'м²')), fi.area_cost],
+    [bi('Fond de reparație', 'Ремонт'), fi.repair],
+    [bi('Salubritate' + (info.residents ? ` (${info.residents} pers.)` : ''), 'Вывоз мусора' + (info.residents ? ` (${info.residents} чел.)` : '')), fi.garbage],
+    [bi('Cheltuieli gospodărești', 'Хоз. расходы'), fi.hoz]].filter(z => z[1]);
   const rowsFee = feeRows.map(z => `<tr><td>${z[0]}</td><td class="n">${lei(z[1])} lei</td></tr>`).join('') +
-    `<tr class="t"><td>Total cotizație pe lună / Итого взнос в месяц</td><td class="n">${lei(fi.total || x.fee || 0)} lei</td></tr>`;
-  const per = r.period_to ? `${roYm(r.period_from)} – ${roYm(r.period_to)} / ${ruYm(r.period_from)} – ${ruYm(r.period_to)}` : '—';
+    `<tr class="t"><td>${bi('Total cotizație pe lună', 'Итого взнос в месяц')}</td><td class="n">${lei(fi.total || x.fee || 0)} lei</td></tr>`;
+  const per = r.period_to ? bi(`Perioada: ${roYm(r.period_from)} – ${roYm(r.period_to)}`, `Период: ${ruYm(r.period_from)} – ${ruYm(r.period_to)}`) : bi('Perioada: —', 'Период: —');
   const pay = [
-    ['Sold la început / Остаток на начало', sgn(startBal)],
-    ['Apă / Вода (' + String(m3).replace('.', ',') + ' m³)', lei(r.water || 0) + ' lei'],
-    ['Luni de cotizație / Мес. взносов', lei(feePart) + ' lei', x.months || 0],
-    ['De plată / К оплате', '<b>' + lei(Math.max(0, toPay)) + ' lei</b>'],
-    ['Achitat / Оплачено', '<b>' + lei(r.amount) + ' lei</b>'],
-    ['Sold după plată / Остаток после', '<b>' + sgn(bal) + '</b>'],
-    ['Data plății / Дата оплаты', r.paid_on ? dmy(r.paid_on) : stamp]
+    [bi('Sold la început', 'Остаток на начало'), sgn(startBal)],
+    [bi('Apă (' + String(m3).replace('.', ',') + ' m³)', 'Вода (' + String(m3).replace('.', ',') + ' м³)'), lei(r.water || 0) + ' lei'],
+    [bi('Luni de cotizație', 'Мес. взносов'), lei(feePart) + ' lei', x.months || 0],
+    [bi('De plată', 'К оплате'), '<b>' + lei(Math.max(0, toPay)) + ' lei</b>'],
+    [bi('Achitat', 'Оплачено'), '<b>' + lei(r.amount) + ' lei</b>'],
+    [bi('Sold după plată', 'Остаток после'), '<b>' + sgn(bal) + '</b>'],
+    [bi('Data plății', 'Дата оплаты'), r.paid_on ? dmy(r.paid_on) : stamp]
   ].map(z => z[2] != null
       ? `<tr><td colspan="2"><div class="mrow"><span class="ml">${z[0]}</span><span class="mm">${z[2]}</span><span class="mv">${z[1]}</span></div></td></tr>`
       : `<tr><td class="lb">${z[0]}</td><td class="n">${z[1]}</td></tr>`).join('') +
-    `<tr><td colspan="2" class="per"><span class="lb">Perioada / Период:</span> ${per}</td></tr>`;
+    `<tr><td colspan="2" class="per">${per}</td></tr>`;
   const one = `<div class="rc">
     <div class="hd"><div><b>APLP 51/301</b><br><span class="s">str. Independenței, bl. ${b}<br>ул. Индепенденций, дом ${b}</span></div>
       <div class="tt">CHITANȚĂ<br><span>КВИТАНЦИЯ</span></div><div class="r s">${stamp}</div></div>
-    <div class="ap">Apartament / Квартира <b>${esc(c.apt)}</b></div>
+    <div class="ap">${bi('Apartament', 'Квартира')} <b>${esc(c.apt)}</b></div>
     <div class="g3">
-      <div class="bx"><div class="k">Sold acum / Остаток сейчас</div><div class="v">${sgn(bal)}</div></div>
-      <div class="bx"><div class="k">Apă: ultima citire / Вода: последнее показание</div><div class="v">${wline}</div></div>
+      <div class="bx"><div class="k">${bi('Sold acum', 'Остаток сейчас')}</div><div class="v">${sgn(bal)}</div></div>
+      <div class="bx"><div class="k">${bi('Apă: ultima citire', 'Вода: последнее показание')}</div><div class="v">${wline}</div></div>
     </div>
-    <div class="cols"><div class="cl"><div class="sec">Cotizația lunară / Взнос в месяц</div><table>${rowsFee}</table></div>
-      <div class="cr"><div class="sec">Plata înregistrată / Проведённая оплата</div><table class="pay">${pay}</table></div></div>
+    <div class="cols"><div class="cl"><div class="sec">${bi('Cotizația lunară', 'Взнос в месяц')}</div><table>${rowsFee}</table></div>
+      <div class="cr"><div class="sec">${bi('Plata înregistrată', 'Проведённая оплата')}</div><table class="pay">${pay}</table></div></div>
   </div>`;
+  setTimeout(() => fitBi(app), 0);
   app.innerHTML = `<div class="rcwrap">${one}${one}</div>
   <p class="noprint" style="text-align:center"><button class="big" onclick="window.print()">Печать</button>
     <a href="#apt=${encodeURIComponent(c.apt)}" style="margin-left:12px">К карточке</a></p>`;
