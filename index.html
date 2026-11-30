@@ -67,6 +67,11 @@
   #bills .btot { margin-top:8px; padding-top:6px; border-top:2px solid #0f7b5f; font-size:20px; font-weight:bold; display:flex; justify-content:space-between; gap:10px; }
   #bills .brst { background:#c62828; color:#fff; border:0; border-radius:8px; padding:8px 14px; font-size:17px; } #bills .bcls { background:#e6e6e6; border:0; border-radius:8px; padding:8px 14px; font-size:17px; }
   #bills_cmp { margin-top:6px; font-size:16px; white-space:normal; max-width:280px; }
+  .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px; }
+  .tile { display:flex; gap:14px; background:#fff; border:1px solid var(--b); border-top:6px solid; border-radius:12px; padding:16px; text-decoration:none; color:var(--ink); box-shadow:0 2px 6px rgba(0,0,0,.06); min-height:150px; }
+  .tile.soon { opacity:.55; }
+  .tile .ti { flex:0 0 64px; height:64px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:30px; }
+  .tile .tt2 { display:flex; flex-direction:column; gap:6px; } .tile .tt2 b { font-size:20px; } .tile .tt2 span { color:var(--muted); font-size:15px; } .tile .tt2 i { font-style:normal; font-weight:bold; font-size:15px; margin-top:auto; }
   .bi.wrap .bro, .bi.wrap .bru { display:block; } .bi.wrap .bsep { display:none; }
   .rcwrap.measure .rc { width:210mm; max-width:none; font-size:13pt; }
   @page { size:A4 portrait; margin:0; }
@@ -76,7 +81,7 @@
 </style>
 </head>
 <body>
-<header><h1>APLP 51/301</h1><button id="cashbtn" style="display:none">💵 Касса</button><span id="who"></span><button id="out" style="display:none">Выйти</button></header>
+<header><h1><a href="#home" style="color:#fff;text-decoration:none">APLP 51/301</a></h1><button id="cashbtn" style="display:none">💵 Касса</button><span id="who"></span><button id="out" style="display:none">Выйти</button></header>
 <main id="app"><div class="box">Загрузка…</div></main>
 
 <script type="module">
@@ -170,7 +175,7 @@ async function showCard(apt, tab) {
   const canHist = ME && ['owner', 'accountant'].includes(ME.role);
   app.innerHTML = `
     <div class="box">
-      <a href="#" class="backbtn noprint">← К списку квартир</a>
+      <a href="#list" class="backbtn noprint">← К списку квартир</a>
       <h2 style="margin:8px 0 4px">Квартира ${esc(c.apt)}${c.merged ? ` <span class="muted">(объединена с кв. ${esc(c.merged)})</span>` : ''}</h2>
       ${gr ? `<span class="grade" style="color:${gr.c};background:${gr.bg};border-color:${gr.bd}">${gr.t}</span>` : '<span class="grade" style="color:#5b6577;border-color:#c9ced6">Нет данных об оплате</span>'}
       <div style="margin-top:12px" class="big-sum">${Math.abs(c.balance) < 1 ? 'Долга нет' : c.balance < 0 ? `<span class="debt">Долг ${lei(-c.balance)} лей</span>` : `<span class="adv">Аванс ${lei(c.balance)} лей</span>`}</div>
@@ -453,10 +458,69 @@ async function showCash(from, to) {
   }
 }
 
+// ---------- главный экран ----------
+const TILES = [
+  { t: 'Карточка квартиры', d: 'оплаты, вода, долги, квитанция', c: '#1a56b8', i: '🏠', h: 'list' },
+  { t: 'Собранные средства', d: 'касса за день или период, счётчик купюр', c: '#1f7a4d', i: '💵', h: 'cash' },
+  { t: 'Изменения тарифов', d: 'цены по периодам', c: '#6f42c1', i: '🏷️', h: '' },
+  { t: 'Журнал оплат', d: 'все оплаты: когда, кто, сколько; сторно', c: '#0e7490', i: '📒', h: 'journal' },
+  { t: 'Показания счётчиков воды', d: 'внести до оплаты', c: '#0891b2', i: '💧', h: '' },
+  { t: 'Дополнительные сборы', d: 'разовый сбор со всех квартир', c: '#be185d', i: '✉️', h: '' },
+  { t: 'Создание архива за месяц', d: 'квитанции всех квартир — печать и PDF', c: '#475569', i: '🖨️', h: '' },
+  { t: 'Баланс / Бухгалтерия', d: 'приход и расход ассоциации', c: '#d9a400', i: '⚖️', h: '' },
+  { t: 'Сбор отчётов', d: 'должники, плательщики, баланс', c: '#7b8794', i: '📊', h: '' }];
+function showHome() {
+  app.innerHTML = `<div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
+      <span class="ti" style="background:${x.c}">${x.i}</span><span class="tt2"><b>${x.t}</b><span>${x.d}</span>
+      <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div>`;
+}
+
+// ---------- журнал оплат ----------
+async function showJournal(from, to, apt) {
+  const today = isoOf(new Date());
+  from = from || today.slice(0, 8) + '01'; to = to || today; apt = apt || '';
+  app.innerHTML = `<div class="box"><div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+      <label class="muted">С<br><input type="date" id="j_from" value="${from}" style="font-size:17px;padding:8px"></label>
+      <label class="muted">По<br><input type="date" id="j_to" value="${to}" style="font-size:17px;padding:8px"></label>
+      <label class="muted">Квартира<br><input id="j_apt" value="${esc(apt)}" style="width:110px;font-size:17px;padding:8px"></label>
+      <button class="big" id="j_go">Показать</button></div></div>
+    <div class="box" id="j_list">Загружаю…</div>`;
+  const go = () => { location.hash = 'journal=' + $('#j_from').value + '&to=' + $('#j_to').value + '&apt=' + encodeURIComponent($('#j_apt').value.trim()); };
+  $('#j_go').onclick = go; $('#j_apt').onkeydown = e => { if (e.key === 'Enter') go(); };
+  const { data, error } = await sb.rpc('aplp_journal', { p_from: from, p_to: to, p_apt: apt });
+  if (error) return $('#j_list').innerHTML = `<span class="err">${esc(error.message)}</span>`;
+  const owner = ME && ME.role === 'owner';
+  const total = data.reduce((a, p) => a + p.amount, 0);
+  $('#j_list').innerHTML = data.length ? `<p class="muted">Оплат: ${data.length} · итого ${lei(total)} лей</p><table>
+    <tr><th>Дата</th><th>Кв.</th><th>За что</th><th class="r">Сумма</th><th></th></tr>` + data.map(p => `<tr${p.reversed || p.amount < 0 ? ' style="background:#fff4f4"' : ''}>
+      <td>${dmy(p.paid_on)}<br><span class="muted">${p.source === 'import' ? 'из таблицы' : esc(p.at)}</span></td>
+      <td><a href="#apt=${encodeURIComponent(p.apt)}"><b>${esc(p.apt)}</b></a></td>
+      <td>${esc(p.why || '')}${p.reversed ? '<br><b style="color:#b42318">сторнирована</b>' : ''}</td>
+      <td class="r"><b${p.amount < 0 ? ' style="color:#b42318"' : ''}>${lei(p.amount)}</b></td>
+      <td>${owner && p.amount > 0 && !p.reversed ? `<button class="rev" data-id="${p.id}" style="font-size:15px;padding:6px 10px;border-radius:8px;border:1px solid #b42318;color:#b42318;background:#fff">Сторно</button>` : ''}</td></tr>
+      <tr class="revrow" id="rv${p.id}" style="display:none"><td colspan="5"><input placeholder="Причина сторно (обязательно)" style="width:100%;font-size:17px;padding:8px">
+        <p><button class="big" style="background:#b42318">Подтвердить сторно ${lei(p.amount)} лей</button> <span class="err"></span></p></td></tr>`).join('') + '</table>'
+    : '<p class="muted">Оплат нет.</p>';
+  document.querySelectorAll('button.rev').forEach(b => b.onclick = () => { const r = $('#rv' + b.dataset.id); r.style.display = r.style.display ? '' : 'none'; });
+  document.querySelectorAll('tr.revrow').forEach(r => {
+    const btn = r.querySelector('button'), inp = r.querySelector('input'), err = r.querySelector('.err');
+    btn.onclick = async () => {
+      if (!inp.value.trim()) return err.textContent = 'Укажите причину';
+      btn.disabled = true;
+      const { error: e } = await sb.rpc('aplp_reverse_payment', { p_id: +r.id.slice(2), p_reason: inp.value.trim() });
+      if (e) { btn.disabled = false; return err.textContent = e.message; }
+      LIST = null; showJournal(from, to, apt);
+    };
+  });
+}
+
 // ---------- навигация ----------
 async function route() {
   const p = new URLSearchParams(location.hash.slice(1));
   if (p.has('cash')) return showCash(p.get('cash'), p.get('to'));
+  if (p.has('journal')) return showJournal(p.get('journal'), p.get('to'), p.get('apt'));
+  if (p.has('list')) return showList();
+  if (!p.get('apt')) return showHome();
   if (p.get('apt')) return showCard(p.get('apt'), p.get('tab'));
   return showList();
 }
