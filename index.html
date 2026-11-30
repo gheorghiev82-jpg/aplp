@@ -588,7 +588,8 @@ async function cardTiles(c, box) {
     </div></section>
     <section class="csect"><h3>≡ Взнос в месяц — из чего состоит</h3><table style="max-width:700px">
       ${feeRows.map(r => `<tr><td>${r[0]}</td><td class="muted">${r[1]}${r[3] ? ' · <b style="color:#b26a00">' + r[3] + '</b>' : ''}</td><td class="r">${lei(r[2] || 0)} лей</td></tr>`).join('')}
-      <tr class="tot"><td><b>Итого взнос в месяц</b></td><td></td><td class="r"><b>${lei(d.fee ?? ((pr.area || 0) + (pr.repair || 0) + (pr.garbage || 0) + (pr.hoz || 0)))} лей</b></td></tr></table></section>`;
+      <tr class="tot"><td><b>Итого взнос в месяц</b></td><td></td><td class="r"><b>${lei((pr.area || 0) + (pr.repair || 0) + (pr.garbage || 0) + (pr.hoz || 0))} лей</b></td></tr></table>
+      ${d.fee != null && d.fee !== (pr.area || 0) + (pr.repair || 0) + (pr.garbage || 0) + (pr.hoz || 0) ? `<p class="muted">За текущий месяц начисляется ${lei(d.fee)} лей; новая сумма — со следующего неначисленного месяца.</p>` : ''}</section>`;
   // заметки
   const reload = () => showCard(c.apt, 'debt');
   if ($('#n_save')) $('#n_save').onclick = async () => {
