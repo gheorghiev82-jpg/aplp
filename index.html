@@ -496,6 +496,94 @@ function showHome() {
       <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div>`;
 }
 
+// ---------- общий счётчик ----------
+const d2 = d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(2, 4);
+const m3f = v => Number(v).toLocaleString('ru-RU', { maximumFractionDigits: 3 });
+async function drawShared(box) {
+  const { data, error } = await sb.rpc('aplp_shared');
+  if (error) return box.innerHTML = `<div class="box err">${esc(error.message)}</div>`;
+  const owner = ME && ME.role === 'owner';
+  const canWrite = ME && ['owner', 'cashier'].includes(ME.role);
+  box.innerHTML = data.map(s => {
+    const tot = s.apts.reduce((a, x) => a + x.people, 0);
+    const R = s.readings;
+    const price = R.length && R[0].shares.length ? R[0].shares[0].price : null;
+    return `<div class="box" style="border:2px solid #0e7490;background:#f4fbfd" data-sid="${s.id}">
+      <h3 style="margin-top:0;color:#0e7490">🔗 Общий счётчик на квартиры ${s.apts.map(x => esc(x.apt)).join(', ')}</h3>
+      <div class="sh_chips" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:6px">${s.apts.map(x => `<div class="sh_apt" data-apt="${esc(x.apt)}" style="border:1px solid #9cc;border-radius:8px;padding:6px 12px;background:#fff">
+          кв. <b><a href="#apt=${encodeURIComponent(x.apt)}" style="color:inherit">${esc(x.apt)}</a></b> — <b class="sh_pv">${x.people}</b><input class="sh_p" value="${x.people}" inputmode="numeric" style="display:none;width:50px;font-size:17px"> чел.<br><span class="muted">${esc(x.name || '')}</span>
+          ${x.exempt ? `<br><span class="sh_exv" style="color:#b26a00">не платит за воду</span>` : ''}
+          <label class="sh_exl" style="display:none;font-size:14px"><br><input type="checkbox" class="sh_ex"${x.exempt ? ' checked' : ''}> не платит за воду</label></div>`).join('')}
+        <div style="border-radius:8px;padding:6px 14px;background:#0e7490;color:#fff;align-self:center">Всего: <b>${tot}</b> чел.</div></div>
+      ${owner ? `<p style="margin:4px 0"><a href="javascript:void 0" class="sh_edit">✎ изменить число жильцов</a>
+        <span class="sh_editbox" style="display:none"> <button class="big sh_save">Сохранить</button> <a href="javascript:void 0" class="sh_noedit">отмена</a> <span class="muted">— действует со следующего показания</span></span></p><p class="err sh_aerr"></p>` : ''}
+      <p class="muted">Общие кубы делятся на всех проживающих: расход ÷ всего человек × жильцов квартиры.</p>
+      ${canWrite ? `<div class="pay" style="border:1px solid #9cc;border-radius:10px;padding:12px;background:#fff;display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end">
+        <label class="muted">Показание общего счётчика, м³<br><input class="sh_val must" inputmode="decimal" style="width:180px"></label>
+        <label class="muted">Дата показания<br><input class="sh_date" type="date" value="${isoOf(new Date())}" max="${isoOf(new Date())}"></label>
+        <label class="muted" style="flex:1;min-width:180px">Комментарий (необязательно)<br><input class="sh_com" style="width:100%"></label>
+        <button class="big sh_add" style="background:#0e7490">Записать</button></div><p class="err sh_err"></p>` : ''}
+      <table><tr><th>Период</th><th class="r">Показания, м³</th><th class="r">Расход, м³</th><th class="r">На 1 чел.</th>
+        ${s.apts.map(x => `<th class="r">Кв. <b>${esc(x.apt)}</b><br><span class="muted">${x.people} чел.</span></th>`).join('')}<th></th></tr>
+      ${R.slice(0, -1).map((r, i) => {
+        const p = R[i + 1], m3 = Math.round((r.value - p.value) * 1000) / 1000;
+        return `<tr${i === 0 ? ' style="background:#e8f4f7"' : ''}><td>${d2(p.read_on)} — <b>${d2(r.read_on)}</b></td><td class="r">${m3f(p.value)} → <b>${m3f(r.value)}</b></td><td class="r"><b>${m3f(m3)}</b></td>
+          <td class="r">${tot ? m3f(Math.round(m3 / tot * 1000) / 1000) : ''}</td>
+          ${s.apts.map(x => { const h = r.shares.find(z => z.apt === x.apt); if (!h) return '<td></td>';
+            const sum = h.status === 'charged' || h.status === 'paid_before' ? h.amount : Math.round(h.m3 * h.price);
+            const tag = h.status === 'exempt' ? '<br><span style="color:#b26a00;font-size:13px">не платит</span>' : h.status === 'paid_before' ? '<br><span style="color:#1f7a4d;font-size:13px">оплачено</span>' : '';
+            return `<td class="r"><b>${m3f(h.m3)} м³</b><br><span class="muted">${lei(sum)} лей</span>${tag}</td>`; }).join('')}
+          <td>${owner && i === 0 ? '<a href="javascript:void 0" class="sh_del" style="color:#b42318;white-space:nowrap">✕ удалить</a>' : ''}</td></tr>
+          ${owner && i === 0 ? `<tr class="sh_delrow" style="display:none"><td colspan="${5 + s.apts.length}"><input class="sh_why" placeholder="Почему удаляете показание ${m3f(r.value)} (обязательно)" style="width:100%;font-size:17px;padding:8px">
+            <p><button class="big sh_delok" style="background:#b42318">Удалить показание — начисленная вода будет снята</button></p></td></tr>` : ''}`;
+      }).join('')}</table>
+      ${R.length ? `<p class="muted">Первое показание: ${m3f(R[R.length - 1].value)} м³ на ${d2(R[R.length - 1].read_on)}. Сумма в леях — расход квартиры × тариф на воду месяца показания${price ? ' (сейчас ' + lei(price) + ' лей/м³)' : ''}.</p>` : ''}
+    </div>`;
+  }).join('');
+  box.querySelectorAll('[data-sid]').forEach(el => {
+    const sid = +el.dataset.sid, q = c => el.querySelector(c), qa = c => el.querySelectorAll(c);
+    const edit = on => {
+      qa('.sh_pv').forEach(v => v.style.display = on ? 'none' : '');
+      qa('.sh_p').forEach(v => v.style.display = on ? '' : 'none');
+      qa('.sh_exl').forEach(v => v.style.display = on ? '' : 'none');
+      qa('.sh_exv').forEach(v => v.style.display = on ? 'none' : '');
+      q('.sh_editbox').style.display = on ? '' : 'none'; q('.sh_edit').style.display = on ? 'none' : '';
+    };
+    if (q('.sh_edit')) {
+      q('.sh_edit').onclick = () => edit(true);
+      q('.sh_noedit').onclick = () => edit(false);
+      q('.sh_save').onclick = async () => {
+        q('.sh_aerr').textContent = '';
+        for (const d of qa('.sh_apt')) {
+          const n = Math.round(num(d.querySelector('.sh_p').value)), ex = d.querySelector('.sh_ex').checked;
+          const { error: e } = await sb.rpc('aplp_shared_apt', { p_shared: sid, p_apt: d.dataset.apt, p_people: n, p_exempt: ex,
+            p_note: ex ? 'не платит за воду: уборщица, моет подъезд своей водой' : '' });
+          if (e) return q('.sh_aerr').textContent = 'кв. ' + d.dataset.apt + ': ' + e.message;
+        }
+        drawShared(box);
+      };
+    }
+    const add = async () => {
+      q('.sh_err').textContent = '';
+      if (q('.sh_val').value.trim() === '') return q('.sh_err').textContent = 'Введите показание';
+      q('.sh_add').disabled = true;
+      const { error: e } = await sb.rpc('aplp_shared_add', { p_shared: sid, p_value: num(q('.sh_val').value), p_date: q('.sh_date').value, p_comment: q('.sh_com').value });
+      if (e) { q('.sh_add').disabled = false; return q('.sh_err').textContent = e.message; }
+      LIST = null; drawShared(box);
+    };
+    if (q('.sh_add')) { q('.sh_add').onclick = add; q('.sh_val').onkeydown = e => { if (e.key === 'Enter') add(); }; }
+    if (q('.sh_del')) {
+      q('.sh_del').onclick = () => { const r = q('.sh_delrow'); r.style.display = r.style.display ? '' : 'none'; };
+      q('.sh_delok').onclick = async () => {
+        if (!q('.sh_why').value.trim()) return q('.sh_why').focus();
+        const { error: e } = await sb.rpc('aplp_shared_cancel_last', { p_shared: sid, p_reason: q('.sh_why').value.trim() });
+        if (e) return (q(".sh_why").value = e.message);
+        LIST = null; drawShared(box);
+      };
+    }
+  });
+}
+
 // ---------- показания счётчиков до оплаты ----------
 async function showReadings(apt) {
   apt = apt || '';
@@ -505,6 +593,7 @@ async function showReadings(apt) {
       <p class="muted">Жилец сообщил показание заранее — запишите его здесь. При оплате оно само подставится в окно оплаты.</p>
       <label>Номер квартиры</label><input id="r_apt" class="must" value="${esc(apt)}" style="width:140px" autocomplete="off">
       <div id="r_form"></div></div>
+    <div id="r_shared"></div>
     <div class="box"><h3 style="margin-top:0">Ожидают оплаты <span id="r_cnt" class="muted"></span></h3>
       <input id="r_q" placeholder="Поиск: кв. или фамилия" style="width:100%;font-size:17px;padding:8px;margin-bottom:8px"><div id="r_pend">Загружаю…</div></div>
     <div class="box"><h3 style="margin-top:0">Недавно учтены в оплате</h3><div id="r_used"></div></div>`;
@@ -597,7 +686,7 @@ async function showReadings(apt) {
   };
   $('#r_apt').onchange = () => { history.replaceState(null, '', '#readings=' + encodeURIComponent($('#r_apt').value.trim())); loadApt(); };
   $('#r_apt').onkeydown = e => { if (e.key === 'Enter') $('#r_apt').onchange(); };
-  loadLists(); if (apt) loadApt();
+  loadLists(); if (apt) loadApt(); drawShared($('#r_shared'));
 }
 
 // ---------- тарифы ----------
