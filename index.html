@@ -37,6 +37,7 @@
   .info { background:#fff8d6; border:1px solid #f0c419; border-radius:10px; padding:10px 12px; margin-top:10px; }
   .err { color:var(--red); }
   .people div { margin:4px 0; }
+  .backbtn { float:right; display:inline-block; background:#1a56b8; color:#fff; padding:10px 16px; border-radius:10px; text-decoration:none; font-size:17px; margin:0 0 8px 10px; }
   .pay label { display:block; margin:12px 0 4px; font-weight:bold; }
   .pay input { width:100%; }
   .pay input.must { border:3px solid #f28c28; background:#fff8ef; }
@@ -151,7 +152,7 @@ async function showCard(apt, tab) {
   const canHist = ME && ['owner', 'accountant'].includes(ME.role);
   app.innerHTML = `
     <div class="box">
-      <a href="#" style="font-size:16px">← К списку квартир</a>
+      <a href="#" class="backbtn noprint">← К списку квартир</a>
       <h2 style="margin:8px 0 4px">Квартира ${esc(c.apt)}${c.merged ? ` <span class="muted">(объединена с кв. ${esc(c.merged)})</span>` : ''}</h2>
       ${gr ? `<span class="grade" style="color:${gr.c};background:${gr.bg};border-color:${gr.bd}">${gr.t}</span>` : '<span class="grade" style="color:#5b6577;border-color:#c9ced6">Нет данных об оплате</span>'}
       <div style="margin-top:12px" class="big-sum">${Math.abs(c.balance) < 1 ? 'Долга нет' : c.balance < 0 ? `<span class="debt">Долг ${lei(-c.balance)} лей</span>` : `<span class="adv">Аванс ${lei(c.balance)} лей</span>`}</div>
