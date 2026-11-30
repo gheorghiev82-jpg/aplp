@@ -582,11 +582,12 @@ async function showBalance(mon) {
   const rowsOf = t => Math.max(1, String(t || '').split(String.fromCharCode(10)).length);
   const groups = BGR.map(([k, ic, t]) => ({ k, ic, t, items: d.items.filter(i => (i.grp || 'office') === k) }));
   const sum = a => a.reduce((s, i) => s + (i.amount || 0), 0);
-  const itemRow = i => can
-    ? `<tr class="bli" data-id="${i.id || ''}"><td><input class="bl_c" value="${esc(i.category || '')}" placeholder="название статьи">${i.desc ? `<div class="cdesc">${esc(i.desc)}</div>` : ''}
-        <textarea class="bl_n" rows="${rowsOf(i.note)}" placeholder="примечание: дата, сумма, на что">${esc(i.note || '')}</textarea></td>
+  const itemRow = (i, gk) => can
+    ? `<tr class="bli" data-id="${i.id || ''}"><td>${gk === 'repair' ? `<input class="bl_c" type="hidden" value="${esc(i.category || '')}">`
+          : `<input class="bl_c" value="${esc(i.category || '')}" placeholder="название статьи">${i.desc ? `<div class="cdesc">${esc(i.desc)}</div>` : ''}`}
+        <textarea class="bl_n" rows="${rowsOf(i.note)}" placeholder="${gk === 'repair' ? (i.category && !/^Ремонт и материалы/.test(i.category) ? esc(i.category) : 'комментарий: дата, что сделано, кому заплатили') : 'примечание: дата, сумма, на что'}">${esc(i.note || '')}</textarea></td>
         <td class="r"><input class="bl_a" value="${v(i.amount)}" inputmode="decimal" placeholder="0"><div class="bl_st"></div></td></tr>`
-    : (i.amount || i.note ? `<tr><td>${esc(i.category)}${i.desc ? `<div class="cdesc">${esc(i.desc)}</div>` : ''}${i.note ? `<div class="ntext">${esc(i.note)}</div>` : ''}</td><td class="r">${i.amount != null ? lei(i.amount) : '—'}</td></tr>` : '');
+    : (i.amount || i.note ? gk === 'repair' ? `<tr><td>${i.note ? `<div class="ntext">${esc(i.note)}</div>` : esc(i.category)}</td><td class="r">${i.amount != null ? lei(i.amount) : '—'}</td></tr>` : `<tr><td>${esc(i.category)}${i.desc ? `<div class="cdesc">${esc(i.desc)}</div>` : ''}${i.note ? `<div class="ntext">${esc(i.note)}</div>` : ''}</td><td class="r">${i.amount != null ? lei(i.amount) : '—'}</td></tr>` : '');
   app.innerHTML = `<div class="balwrap">
     <div class="box ballist noprint"><b>Месяцы</b>${L.map(x => `<a href="#balance=${x.month}" class="${x.month === cur.month ? 'on' : ''}">${ym(x.month.slice(0, 7))}<span class="${x.rest < 0 ? 'debt' : 'adv'}">${lei(x.rest)}</span></a>`).join('')}
       ${canNew ? `<button class="cbtn" id="bl_new" style="margin-top:8px;width:100%">+ Новый месяц (${ym(nextM)})</button>` : ''}</div>
@@ -603,7 +604,7 @@ async function showBalance(mon) {
       </div>
       <h3>Расходы <span class="muted noprint" style="font-weight:normal">— нажмите на группу, чтобы открыть статьи</span></h3>
       ${groups.map(g => (!can && !g.items.some(i => i.amount || i.note)) ? '' : `<details class="bgrp" data-g="${g.k}"${BAL_OPEN[g.k] ? ' open' : ''}><summary><span>${g.ic} ${g.t}</span><b class="gsum">${lei(sum(g.items))}</b></summary>
-          <table>${g.items.map(itemRow).join('')}${can ? `<tr class="noprint"><td colspan="2"><button class="cbtn badd">+ статья в «${g.t}»</button></td></tr>` : ''}</table></details>`).join('')}
+          <table>${g.items.map(i => itemRow(i, g.k)).join('')}${can ? `<tr class="noprint"><td colspan="2"><button class="cbtn badd">+ статья в «${g.t}»</button></td></tr>` : ''}</table></details>`).join('')}
     </div></div>`;
   app.querySelectorAll('.bgrp').forEach(g => g.ontoggle = () => { BAL_OPEN[g.dataset.g] = g.open; });
   if ($('#bl_new')) $('#bl_new').onclick = async () => {
@@ -622,7 +623,8 @@ async function showBalance(mon) {
   const mark = (el, ok, msg) => { el.textContent = msg; el.className = 'bl_st ' + (ok ? 'ok' : 'err'); if (ok) setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 2500); };
   const saveRow = async tr => {
     const st = tr.querySelector('.bl_st'), c = tr.querySelector('.bl_c').value.trim(), a = tr.querySelector('.bl_a').value.trim(), n = tr.querySelector('.bl_n').value;
-    if (!c) { if (a || n.trim()) mark(st, false, 'нет названия'); return; }
+    const gk = tr.closest('.bgrp').dataset.g;
+    if (!c && (gk !== 'repair' || (!a && !n.trim()))) { if (a || n.trim()) mark(st, false, 'нет названия'); return; }
     const key = c + '|' + a + '|' + n; if (tr.dataset.saved === key) return;
     st.textContent = 'сохраняю…'; st.className = 'bl_st';
     const { data: id, error: e } = await sb.rpc('aplp_bal_item_set', { p_month: cur.month, p_id: tr.dataset.id ? +tr.dataset.id : null, p_category: c,
@@ -647,8 +649,8 @@ async function showBalance(mon) {
   $('#bl_coln').oninput = () => { $('#bl_coln').rows = rowsOf($('#bl_coln').value); }; $('#bl_coln').onchange = saveCol;
   $('#bl_auto').onclick = () => { $('#bl_col').value = v(d.auto); recalc(); saveCol(); };
   app.querySelectorAll('.badd').forEach(b => b.onclick = () => {
-    const t = document.createElement('tbody'); t.innerHTML = itemRow({});
-    const tr = t.firstElementChild; b.closest('tr').before(tr); bindRow(tr); tr.querySelector('.bl_c').focus();
+    const t = document.createElement('tbody'); t.innerHTML = itemRow({}, b.closest('.bgrp').dataset.g);
+    const tr = t.firstElementChild; b.closest('tr').before(tr); bindRow(tr); (tr.querySelector('.bl_c').type === 'hidden' ? tr.querySelector('.bl_a') : tr.querySelector('.bl_c')).focus();
   });
 }
 
