@@ -98,11 +98,17 @@
   .bi.wrap .bro, .bi.wrap .bru { display:block; } .bi.wrap .bsep { display:none; }
   .rcwrap.measure .rc { width:210mm; max-width:none; font-size:13pt; }
   @page { size:A4 portrait; margin:0; }
-  .balwrap { display:flex; gap:12px; align-items:flex-start; } .balmain { flex:1; min-width:0; }
-  .ballist { width:210px; flex:none; } .ballist a { display:flex; justify-content:space-between; gap:6px; padding:6px 8px; border-radius:8px; text-decoration:none; color:var(--ink); font-size:15px; }
-  .ballist a.on { background:#e8eef9; font-weight:bold; }
-  .balmain table input { font-size:16px; padding:5px; }
-  @media (max-width:700px) { .balwrap { flex-direction:column; } .ballist { width:auto; } }
+  .btiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin:6px 0 14px; }
+  .btile { border:1px solid var(--b); border-radius:10px; padding:10px 12px; background:#fafbfd; }
+  .btile.big { border:2px solid #1a56b8; background:#f2f6fd; }
+  .btile .ck { font-size:15px; color:var(--muted); } .btile .cv { font-size:24px; font-weight:bold; } .btile .cs { font-size:13px; color:var(--muted); }
+  .bgrp { border:1px solid var(--b); border-radius:10px; margin:8px 0; background:#fff; }
+  .bgrp summary { display:flex; justify-content:space-between; padding:10px 14px; font-size:19px; cursor:pointer; }
+  .bgrp table { margin:0 10px 10px; width:calc(100% - 20px); } .bgrp tr.empty td { color:var(--muted); }
+  .nb { border:none; background:none; cursor:pointer; font-size:17px; padding:0 4px; }
+  .ntext { white-space:pre-wrap; background:#fffbe6; border:1px solid #f0d878; border-radius:8px; padding:6px 8px; font-size:14px; margin-top:4px; }
+  .ndesc { color:#1a56b8; cursor:help; }
+  @media print { .bgrp { break-inside:avoid; } .bgrp:not([open]) table { display:none; } }
   .paper { background:#fff; border:1px solid var(--b); border-radius:8px; padding:14px 16px; }
   .rhd { width:100%; border-bottom:2px solid #000; margin-bottom:4px; font-size:14px; }
   .rt { width:100%; border-collapse:collapse; font-size:15px; }
@@ -547,61 +553,85 @@ function showHome() {
 }
 
 // ---------- баланс ----------
-async function showBalance(mon) {
+const BGR = [['util', '💧', 'Коммунальные услуги'], ['staff', '👷', 'Зарплаты'], ['repair', '🔧', 'Ремонт и материалы'], ['office', '🖨', 'Офис и транспорт'], ['reserve', '🏦', 'Резервный фонд']];
+async function showBalance(mon, editing) {
   const can = ME && ['owner', 'accountant'].includes(ME.role);
   app.innerHTML = '<div class="box">Загружаю баланс…</div>';
   const { data: L, error } = await sb.rpc('aplp_bal_months');
   if (error) return app.innerHTML = `<div class="box err">${esc(error.message)}</div>`;
-  mon = mon || (L[0] && L[0].month);
-  const cur = L.find(x => x.month === mon) || L[0];
+  const idx = Math.max(0, L.findIndex(x => x.month === mon));
+  const cur = L[idx];
   const { data: d, error: e2 } = await sb.rpc('aplp_bal_month', { p_month: cur.month });
   if (e2) return app.innerHTML = `<div class="box err">${esc(e2.message)}</div>`;
   const nextM = (() => { const [y, m] = L[0].month.split('-').map(Number); return isoOf(new Date(y, m, 1)).slice(0, 7); })();
-  const canNew = can && nextM <= isoOf(new Date()).slice(0, 7);
+  const canNew = can && idx === 0 && nextM <= isoOf(new Date()).slice(0, 7);
   const v = b => b == null ? '' : String(b / 100).replace('.', ',');
-  app.innerHTML = `<div class="balwrap">
-    <div class="box ballist noprint"><b>Месяцы</b>${L.map(x => `<a href="#balance=${x.month}" class="${x.month === cur.month ? 'on' : ''}">${ym(x.month.slice(0, 7))}<span class="${x.rest < 0 ? 'debt' : 'adv'}">${lei(x.rest)}</span></a>`).join('')}
-      ${canNew ? `<button class="cbtn" id="bl_new" style="margin-top:8px;width:100%">+ Новый месяц (${ym(nextM)})</button>` : ''}</div>
-    <div class="box balmain"><h2 style="margin-top:0">⚖️ Баланс — ${ym(cur.month.slice(0, 7))}</h2>
-      <div class="big-sum">Остаток на конец месяца: <span id="bl_rest" class="${cur.rest < 0 ? 'debt' : 'adv'}">${lei(cur.rest)}</span></div>
-      <h3>Приход</h3><table>
-        <tr><td>Собрано ассоциацией<div class="muted">по оплатам в программе за месяц: <b>${lei(d.auto)} лей</b>${can ? ' <button class="cbtn" id="bl_auto">Подставить</button>' : ''}</div></td>
-          <td class="r">${can ? `<input id="bl_col" class="must" value="${v(d.collected)}" inputmode="decimal" style="width:130px;text-align:right">` : lei(d.collected || 0)}</td>
-          <td>${can ? `<input id="bl_coln" value="${esc(d.collected_note || '')}" placeholder="комментарий" style="width:100%">` : esc(d.collected_note || '')}</td></tr>
-        <tr><td>Ост. с прошлых периодов</td><td class="r" id="bl_carry">${lei(cur.carry)}</td><td></td></tr>
-        <tr class="tot"><td>Итого в наличии</td><td class="r" id="bl_have"></td><td></td></tr></table>
-      <h3>Расход</h3><table id="bl_items"><tr><th>Статья</th><th class="r">Сумма, лей</th><th>Комментарий</th></tr>
-        ${d.items.map(i => `<tr class="bli"><td>${can ? `<input class="bl_c" value="${esc(i.category)}" style="width:100%">` : esc(i.category)}</td>
-          <td class="r">${can ? `<input class="bl_a" value="${v(i.amount)}" inputmode="decimal" style="width:110px;text-align:right">` : (i.amount != null ? lei(i.amount) : '')}</td>
-          <td>${can ? `<input class="bl_n" value="${esc(i.note || '')}" style="width:100%">` : esc(i.note || '')}</td></tr>`).join('')}
-        <tr class="tot"><td>Итого расход</td><td class="r" id="bl_spent"></td><td></td></tr></table>
-      ${can ? `<p class="noprint"><button class="cbtn" id="bl_add">+ Статья расхода</button></p>
-        <p class="noprint"><button class="big green" id="bl_save">Сохранить</button> <button class="big" onclick="window.print()">🖨 Печать</button> <span class="err" id="bl_err"></span><span id="bl_ok" style="color:#1f7a4d"></span></p>
-        <p class="muted">Каждое изменение записывается в журнал изменений (кто и когда).</p>` : '<p class="noprint"><button class="big" onclick="window.print()">🖨 Печать</button></p>'}
-    </div></div>`;
-  const recalc = () => {
-    const col = can ? Math.round(num($('#bl_col').value) * 100) : (d.collected || 0);
-    const sp = can ? [...document.querySelectorAll('.bl_a')].reduce((a, i) => a + Math.round(num(i.value) * 100), 0) : d.items.reduce((a, i) => a + (i.amount || 0), 0);
-    const have = cur.carry + col, rest = have - sp;
-    $('#bl_have').textContent = lei(have); $('#bl_spent').textContent = lei(sp);
-    $('#bl_rest').textContent = lei(rest); $('#bl_rest').className = rest < 0 ? 'debt' : 'adv';
-  };
-  recalc();
-  if (!can) return;
-  app.querySelectorAll('.balmain input').forEach(i => i.oninput = () => { $('#bl_ok').textContent = ''; recalc(); });
-  $('#bl_auto').onclick = () => { $('#bl_col').value = v(d.auto); recalc(); };
-  $('#bl_add').onclick = () => {
-    const tr = document.createElement('tr'); tr.className = 'bli';
-    tr.innerHTML = '<td><input class="bl_c" placeholder="название статьи" style="width:100%"></td><td class="r"><input class="bl_a" inputmode="decimal" style="width:110px;text-align:right"></td><td><input class="bl_n" style="width:100%"></td>';
-    $('#bl_spent').parentNode.before(tr); tr.querySelectorAll('input').forEach(i => i.oninput = recalc);
-  };
+  const nb = (t, cls) => t ? `<button class="nb ${cls || ''}" title="Примечание">📝</button><div class="ntext" style="display:none">${esc(t)}</div>` : '';
+  const prev = L[idx + 1], next = L[idx - 1];
+  const groups = BGR.map(([k, ic, t]) => ({ k, ic, t, items: d.items.filter(i => (i.grp || 'office') === k) }));
+  const sum = a => a.reduce((s, i) => s + (i.amount || 0), 0);
+  const hidden = d.items.filter(i => !i.amount && !i.note).length;
+  app.innerHTML = `<div class="box noprint" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+      ${prev ? `<a class="cbtn" href="#balance=${prev.month}">◀ ${ym(prev.month.slice(0, 7))}</a>` : ''}
+      <select id="bl_sel" style="font-size:18px;padding:6px;font-weight:bold">${L.map(x => `<option value="${x.month}"${x.month === cur.month ? ' selected' : ''}>${ym(x.month.slice(0, 7))}</option>`).join('')}</select>
+      ${next ? `<a class="cbtn" href="#balance=${next.month}">${ym(next.month.slice(0, 7))} ▶</a>` : ''}
+      <span style="flex:1"></span>
+      ${can && !editing ? '<button class="big" id="bl_edit">✎ Изменить</button>' : ''}
+      ${canNew && !editing ? `<button class="cbtn" id="bl_new">+ Новый месяц (${ym(nextM)})</button>` : ''}
+      ${!editing ? '<button class="cbtn" onclick="window.print()">🖨 Печать</button>' : ''}</div>
+    <div class="box"><h2 style="margin-top:0">⚖️ Баланс — ${ym(cur.month.slice(0, 7))}</h2>
+      <div class="btiles">
+        <div class="btile"><div class="ck">Было на начало</div><div class="cv ${cur.carry < 0 ? 'debt' : ''}">${lei(cur.carry)}</div></div>
+        <div class="btile"><div class="ck">Собрано</div><div class="cv" id="bl_colv">${editing ? `<input id="bl_col" class="must" value="${v(d.collected)}" inputmode="decimal" style="width:130px;font-size:20px;text-align:right">` : lei(d.collected || 0)}</div>
+          <div class="cs">по оплатам в программе: ${lei(d.auto)}${editing ? ' <button class="cbtn" id="bl_auto">Подставить</button>' : ''}</div>
+          ${editing ? `<input id="bl_coln" value="${esc(d.collected_note || '')}" placeholder="примечание" style="width:100%;margin-top:4px">` : nb(d.collected_note)}</div>
+        <div class="btile"><div class="ck">Потрачено</div><div class="cv" id="bl_sp">${lei(cur.spent)}</div></div>
+        <div class="btile big"><div class="ck">Остаток на конец</div><div class="cv ${cur.rest < 0 ? 'debt' : 'adv'}" id="bl_rest">${lei(cur.rest)}</div></div>
+      </div>
+      <h3>Расходы</h3>
+      ${groups.map(g => {
+        const shown = editing ? g.items : g.items.filter(i => i.amount || i.note);
+        if (!editing && !shown.length && !g.items.length) return '';
+        return `<details class="bgrp" data-g="${g.k}"${editing ? ' open' : ''}><summary><span>${g.ic} ${g.t}</span><b class="gsum">${lei(sum(g.items))}</b></summary>
+          <table>${shown.map(i => `<tr class="bli${!i.amount && !i.note ? ' empty' : ''}">
+            <td>${editing ? `<input class="bl_c" value="${esc(i.category)}" style="width:100%">` : esc(i.category) + (i.desc ? ` <span class="ndesc" title="${esc(i.desc)}">ⓘ</span>` : '')}</td>
+            <td class="r">${editing ? `<input class="bl_a" value="${v(i.amount)}" inputmode="decimal" style="width:110px;text-align:right">` : (i.amount != null ? lei(i.amount) : '—')}</td>
+            <td>${editing ? `<textarea class="bl_n" rows="1" style="width:100%">${esc(i.note || '')}</textarea>` : nb(i.note)}</td></tr>`).join('')}
+            ${!editing && g.items.length > shown.length ? `<tr class="bmore"><td colspan="3" class="muted">ещё пустых статей: ${g.items.length - shown.length}</td></tr>` : ''}
+            ${editing ? `<tr><td colspan="3"><button class="cbtn badd" data-g="${g.k}">+ статья в «${g.t}»</button></td></tr>` : ''}</table></details>`;
+      }).join('')}
+      ${editing ? `<p><button class="big green" id="bl_save">Сохранить</button> <button class="big" id="bl_cancel">Отмена</button> <span class="err" id="bl_err"></span></p>
+        <p class="muted">Каждое изменение записывается в журнал изменений (кто и когда).</p>` : (hidden ? `<p class="muted">Пустые статьи (${hidden}) скрыты. Чтобы заполнить их, нажмите «✎ Изменить».</p>` : '')}
+    </div>`;
+  $('#bl_sel').onchange = () => { location.hash = 'balance=' + $('#bl_sel').value; };
+  app.querySelectorAll('.nb').forEach(b => b.onclick = e => { e.preventDefault(); const t = b.nextElementSibling; t.style.display = t.style.display ? '' : 'none'; });
+  app.querySelectorAll('.ndesc').forEach(s => s.onclick = () => alert(s.title));
+  if ($('#bl_edit')) $('#bl_edit').onclick = () => showBalance(cur.month, true);
   if ($('#bl_new')) $('#bl_new').onclick = async () => {
     const { data: nm, error: e } = await sb.rpc('aplp_bal_new_month'); if (e) return alert(e.message);
     location.hash = 'balance=' + nm;
   };
+  if (!editing) return;
+  const recalc = () => {
+    const col = Math.round(num($('#bl_col').value) * 100);
+    let sp = 0;
+    app.querySelectorAll('.bgrp').forEach(g => { let s = 0; g.querySelectorAll('.bl_a').forEach(i => s += Math.round(num(i.value) * 100)); g.querySelector('.gsum').textContent = lei(s); sp += s; });
+    const rest = cur.carry + col - sp;
+    $('#bl_sp').textContent = lei(sp); $('#bl_rest').textContent = lei(rest); $('#bl_rest').className = 'cv ' + (rest < 0 ? 'debt' : 'adv');
+  };
+  app.querySelectorAll('input,textarea').forEach(i => i.oninput = recalc);
+  $('#bl_auto').onclick = () => { $('#bl_col').value = v(d.auto); recalc(); };
+  app.querySelectorAll('.badd').forEach(b => b.onclick = () => {
+    const tr = document.createElement('tr'); tr.className = 'bli';
+    tr.innerHTML = '<td><input class="bl_c" placeholder="название статьи" style="width:100%"></td><td class="r"><input class="bl_a" inputmode="decimal" style="width:110px;text-align:right"></td><td><textarea class="bl_n" rows="1" style="width:100%"></textarea></td>';
+    b.closest('tr').before(tr); tr.querySelectorAll('input,textarea').forEach(i => i.oninput = recalc);
+  });
+  $('#bl_cancel').onclick = () => showBalance(cur.month);
   $('#bl_save').onclick = async () => {
     $('#bl_err').textContent = ''; $('#bl_save').disabled = true;
-    const items = [...document.querySelectorAll('tr.bli')].map(tr => ({ category: tr.querySelector('.bl_c').value, amount: tr.querySelector('.bl_a').value.trim() === '' ? '' : num(tr.querySelector('.bl_a').value), note: tr.querySelector('.bl_n').value }));
+    const items = [];
+    app.querySelectorAll('.bgrp').forEach(g => g.querySelectorAll('tr.bli').forEach(tr => items.push({ grp: g.dataset.g, category: tr.querySelector('.bl_c').value,
+      amount: tr.querySelector('.bl_a').value.trim() === '' ? '' : num(tr.querySelector('.bl_a').value), note: tr.querySelector('.bl_n').value })));
     const { error: e } = await sb.rpc('aplp_bal_save', { p_month: cur.month, p: { collected: num($('#bl_col').value), collected_note: $('#bl_coln').value, items } });
     $('#bl_save').disabled = false;
     if (e) return $('#bl_err').textContent = e.message;
