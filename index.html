@@ -333,7 +333,7 @@ function showReceipt(c, r, x) {
   const per = r.period_to ? bi(`Perioada: ${roYm(r.period_from)} – ${roYm(r.period_to)}`, `Период: ${ruYm(r.period_from)} – ${ruYm(r.period_to)}`) : bi('Perioada: —', 'Период: —');
   const pay = [
     [bi('Sold la început', 'Остаток на начало'), sgn(startBal)],
-    [bi('Apă (' + String(m3).replace('.', ',') + ' m³)', 'Вода (' + String(m3).replace('.', ',') + ' м³)'), lei(r.water || 0) + ' lei'],
+    [bi('Apă', 'Вода'), lei(r.water || 0) + ' lei', String(m3).replace('.', ',') + ' m³'],
     [bi('Luni de cotizație', 'Мес. взносов'), lei(feePart) + ' lei', x.months || 0],
     [bi('De plată', 'К оплате'), '<b>' + lei(Math.max(0, toPay)) + ' lei</b>'],
     [bi('Achitat', 'Оплачено'), '<b>' + lei(r.amount) + ' lei</b>'],
