@@ -39,6 +39,7 @@
   .people div { margin:4px 0; }
   .pay label { display:block; margin:12px 0 4px; font-weight:bold; }
   .pay input { width:100%; }
+  .pay input.must { border:3px solid #f28c28; background:#fff8ef; }
   .pay .line { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid #edf0f4; }
   .pay .sum { font-size:24px; font-weight:bold; }
   button.green { background:#1f7a4d; }
@@ -235,15 +236,15 @@ async function showPay(c) {
     <div class="line"><span>Взнос в месяц</span><b>${lei(fee)} лей</b></div>
     <div class="line"><span>Оплачено по</span><b>${ym(c.paid_through)}</b></div>
     ${info.meters.map(m => `<label>Вода: ${esc(m.label)} (прошлое ${m.last ?? '—'}${m.month ? ', ' + m.month : ''})</label>
-      <input class="rd" data-id="${m.id}" data-last="${m.last ?? ''}" inputmode="decimal" placeholder="новое показание">`).join('')}
-    ${noMeter ? `<label>Вода по норме (${esc(info.norm)} м³ × ${info.residents || 1} жильца), месяцев</label><input id="norm" inputmode="numeric" value="0">` : ''}
+      <input class="rd must" data-id="${m.id}" data-last="${m.last ?? ''}" inputmode="decimal" placeholder="новое показание">`).join('')}
+    ${noMeter ? `<label>Вода по норме (${esc(info.norm)} м³ × ${info.residents || 1} жильца), месяцев</label><input id="norm" class="must" inputmode="numeric" value="0">` : ''}
     ${info.water_mode && /напрямую/.test(info.water_mode) ? '<p class="muted">Воду платит напрямую в Apa Canal.</p>' : ''}
     <label>Сколько месяцев взносов оплачивает</label><input id="months" inputmode="numeric" value="${unpaid}">
     <div class="line"><span>Вода</span><b id="w">0,00</b></div>
     <div class="line"><span>Взносы вперёд (сверх долга)</span><b id="ahead">0,00</b></div>
     <div class="line"><span>К оплате</span><span class="sum" id="due">0,00</span></div>
     <label>Плательщик</label><input id="payer" value="${esc(payer)}">
-    <label>Получено, лей</label><input id="amt" inputmode="decimal">
+    <label>Получено, лей</label><input id="amt" class="must" inputmode="decimal">
     <p class="err" id="perr"></p>
     <p><button class="big green" id="accept">Принять</button> <a href="#apt=${encodeURIComponent(c.apt)}" style="margin-left:12px">Отмена</a></p>
   </div>`;
