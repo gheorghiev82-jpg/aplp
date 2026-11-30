@@ -104,6 +104,13 @@
   .ballist a.on { background:#e8eef9; font-weight:bold; }
   @media (max-width:700px) { .balwrap { flex-direction:column; } .ballist { width:auto; position:static; max-height:220px; } }
   .cdesc { font-size:13px; color:var(--muted); white-space:pre-wrap; margin-top:2px; }
+  .bli input.bl_c { width:100%; font-size:16px; padding:5px; border:1px solid transparent; background:transparent; font-weight:bold; }
+  .bli input.bl_c:hover, .bli input.bl_c:focus { border-color:var(--b); background:#fff; }
+  .bli input.bl_a { width:120px; font-size:18px; padding:6px; text-align:right; border:1px solid #f2a65a; border-radius:6px; background:#fff8ef; }
+  .bli textarea.bl_n { width:100%; font-size:14px; margin-top:4px; padding:5px 7px; border:1px dashed #e2cf7a; border-radius:6px; background:#fffdf3; resize:vertical; }
+  .bli td { vertical-align:top; }
+  .bl_st { font-size:12px; min-height:14px; } .bl_st.ok { color:#1f7a4d; } .bl_st.err { color:#b42318; }
+  @media print { .bli input, .bli textarea { border:none !important; background:none !important; } .bli textarea:placeholder-shown { display:none; } }
   .btiles { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:10px; margin:6px 0 14px; }
   .btile { border:1px solid var(--b); border-radius:10px; padding:10px 12px; background:#fafbfd; }
   .btile.big { border:2px solid #1a56b8; background:#f2f6fd; }
@@ -560,9 +567,9 @@ function showHome() {
 
 // ---------- баланс ----------
 const BGR = [['util', '💧', 'Коммунальные услуги'], ['staff', '👷', 'Зарплаты'], ['repair', '🔧', 'Ремонт и материалы'], ['office', '🖨', 'Офис и транспорт'], ['reserve', '🏦', 'Резервный фонд']];
-async function showBalance(mon, editing) {
+let BAL_OPEN = {};
+async function showBalance(mon) {
   const can = ME && ['owner', 'accountant'].includes(ME.role);
-  app.innerHTML = '<div class="box">Загружаю баланс…</div>';
   const { data: L, error } = await sb.rpc('aplp_bal_months');
   if (error) return app.innerHTML = `<div class="box err">${esc(error.message)}</div>`;
   const idx = Math.max(0, L.findIndex(x => x.month === mon));
@@ -572,72 +579,77 @@ async function showBalance(mon, editing) {
   const nextM = (() => { const [y, m] = L[0].month.split('-').map(Number); return isoOf(new Date(y, m, 1)).slice(0, 7); })();
   const canNew = can && nextM <= isoOf(new Date()).slice(0, 7);
   const v = b => b == null ? '' : String(b / 100).replace('.', ',');
-  const rowsOf = t => Math.max(2, String(t || '').split(String.fromCharCode(10)).length + 1);
+  const rowsOf = t => Math.max(1, String(t || '').split(String.fromCharCode(10)).length);
   const groups = BGR.map(([k, ic, t]) => ({ k, ic, t, items: d.items.filter(i => (i.grp || 'office') === k) }));
   const sum = a => a.reduce((s, i) => s + (i.amount || 0), 0);
-  const hidden = d.items.filter(i => !i.amount && !i.note).length;
-  const itemView = i => `<tr class="bli${!i.amount && !i.note ? ' empty' : ''}"><td>${esc(i.category)}${i.desc ? `<div class="cdesc">${esc(i.desc)}</div>` : ''}${i.note ? `<div class="ntext">${esc(i.note)}</div>` : ''}</td>
-    <td class="r" style="vertical-align:top">${i.amount != null ? lei(i.amount) : '—'}</td></tr>`;
-  const itemEdit = i => `<tr class="bli"><td><input class="bl_c" value="${esc(i.category || '')}" placeholder="название статьи" style="width:100%">${i.desc ? `<div class="cdesc">${esc(i.desc)}</div>` : ''}
-      <textarea class="bl_n" rows="${rowsOf(i.note)}" placeholder="примечание: дата, сумма, на что (например: 11.11.26 выдано 2000 л. сантехнику)" style="width:100%;margin-top:4px">${esc(i.note || '')}</textarea></td>
-    <td class="r" style="vertical-align:top"><input class="bl_a" value="${v(i.amount)}" inputmode="decimal" style="width:110px;text-align:right"></td></tr>`;
+  const itemRow = i => can
+    ? `<tr class="bli" data-id="${i.id || ''}"><td><input class="bl_c" value="${esc(i.category || '')}" placeholder="название статьи">${i.desc ? `<div class="cdesc">${esc(i.desc)}</div>` : ''}
+        <textarea class="bl_n" rows="${rowsOf(i.note)}" placeholder="примечание: дата, сумма, на что">${esc(i.note || '')}</textarea></td>
+        <td class="r"><input class="bl_a" value="${v(i.amount)}" inputmode="decimal" placeholder="0"><div class="bl_st"></div></td></tr>`
+    : (i.amount || i.note ? `<tr><td>${esc(i.category)}${i.desc ? `<div class="cdesc">${esc(i.desc)}</div>` : ''}${i.note ? `<div class="ntext">${esc(i.note)}</div>` : ''}</td><td class="r">${i.amount != null ? lei(i.amount) : '—'}</td></tr>` : '');
   app.innerHTML = `<div class="balwrap">
     <div class="box ballist noprint"><b>Месяцы</b>${L.map(x => `<a href="#balance=${x.month}" class="${x.month === cur.month ? 'on' : ''}">${ym(x.month.slice(0, 7))}<span class="${x.rest < 0 ? 'debt' : 'adv'}">${lei(x.rest)}</span></a>`).join('')}
       ${canNew ? `<button class="cbtn" id="bl_new" style="margin-top:8px;width:100%">+ Новый месяц (${ym(nextM)})</button>` : ''}</div>
     <div class="box balmain">
-      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><h2 style="margin:0;flex:1">⚖️ Баланс — ${ym(cur.month.slice(0, 7))}</h2>
-        ${can && !editing ? '<button class="big noprint" id="bl_edit">✎ Изменить</button>' : ''}${!editing ? ' <button class="cbtn noprint" onclick="window.print()">🖨 Печать</button>' : ''}</div>
+      <div style="display:flex;gap:8px;align-items:center"><h2 style="margin:0;flex:1">⚖️ Баланс — ${ym(cur.month.slice(0, 7))}</h2><button class="cbtn noprint" onclick="window.print()">🖨 Печать</button></div>
+      ${can ? '<p class="muted noprint" style="margin:4px 0">Суммы и примечания меняются прямо здесь и сохраняются сами, как только вы перейдёте к другому полю. Исправить можно в любой момент — каждое изменение записывается в журнал.</p>' : ''}
       <div class="btiles">
         <div class="btile"><div class="ck">Было на начало</div><div class="cv ${cur.carry < 0 ? 'debt' : ''}">${lei(cur.carry)}</div></div>
-        <div class="btile"><div class="ck">Собрано</div><div class="cv">${editing ? `<input id="bl_col" class="must" value="${v(d.collected)}" inputmode="decimal" style="width:130px;font-size:20px;text-align:right">` : lei(d.collected || 0)}</div>
-          <div class="cs">по оплатам в программе: ${lei(d.auto)}${editing ? ' <button class="cbtn" id="bl_auto">Подставить</button>' : ''}</div>
-          ${editing ? `<textarea id="bl_coln" rows="2" placeholder="примечание" style="width:100%;margin-top:4px">${esc(d.collected_note || '')}</textarea>` : d.collected_note ? `<div class="ntext">${esc(d.collected_note)}</div>` : ''}</div>
+        <div class="btile"><div class="ck">Собрано</div>${can ? `<input id="bl_col" class="must" value="${v(d.collected)}" inputmode="decimal" style="width:100%;font-size:22px;font-weight:bold;text-align:right">` : `<div class="cv">${lei(d.collected || 0)}</div>`}
+          <div class="cs">по оплатам в программе: ${lei(d.auto)}${can ? ' <button class="cbtn" id="bl_auto">Подставить</button>' : ''}</div>
+          ${can ? `<textarea id="bl_coln" rows="${rowsOf(d.collected_note)}" placeholder="примечание" style="width:100%;margin-top:4px">${esc(d.collected_note || '')}</textarea><div class="bl_st" id="bl_colst"></div>` : d.collected_note ? `<div class="ntext">${esc(d.collected_note)}</div>` : ''}</div>
         <div class="btile"><div class="ck">Потрачено</div><div class="cv" id="bl_sp">${lei(cur.spent)}</div></div>
         <div class="btile big"><div class="ck">Остаток на конец</div><div class="cv ${cur.rest < 0 ? 'debt' : 'adv'}" id="bl_rest">${lei(cur.rest)}</div></div>
       </div>
-      <h3>Расходы</h3>
-      ${groups.map(g => {
-        const shown = editing ? g.items : g.items.filter(i => i.amount || i.note);
-        if (!editing && !g.items.length) return '';
-        return `<details class="bgrp" data-g="${g.k}"${editing ? ' open' : ''}><summary><span>${g.ic} ${g.t}</span><b class="gsum">${lei(sum(g.items))}</b></summary>
-          <table>${shown.map(editing ? itemEdit : itemView).join('')}
-            ${!editing && g.items.length > shown.length ? `<tr class="bmore"><td colspan="2" class="muted">ещё пустых статей: ${g.items.length - shown.length}</td></tr>` : ''}
-            ${editing ? `<tr><td colspan="2"><button class="cbtn badd" data-g="${g.k}">+ статья в «${g.t}»</button></td></tr>` : ''}</table></details>`;
-      }).join('')}
-      ${editing ? `<p><button class="big green" id="bl_save">Сохранить</button> <button class="big" id="bl_cancel">Отмена</button> <span class="err" id="bl_err"></span></p>
-        <p class="muted">Каждое изменение записывается в журнал изменений (кто и когда).</p>` : (hidden ? `<p class="muted">Пустые статьи (${hidden}) скрыты. Чтобы заполнить их, нажмите «✎ Изменить».</p>` : '')}
+      <h3>Расходы <span class="muted noprint" style="font-weight:normal">— нажмите на группу, чтобы открыть статьи</span></h3>
+      ${groups.map(g => (!can && !g.items.some(i => i.amount || i.note)) ? '' : `<details class="bgrp" data-g="${g.k}"${BAL_OPEN[g.k] ? ' open' : ''}><summary><span>${g.ic} ${g.t}</span><b class="gsum">${lei(sum(g.items))}</b></summary>
+          <table>${g.items.map(itemRow).join('')}${can ? `<tr class="noprint"><td colspan="2"><button class="cbtn badd">+ статья в «${g.t}»</button></td></tr>` : ''}</table></details>`).join('')}
     </div></div>`;
-  if ($('#bl_edit')) $('#bl_edit').onclick = () => showBalance(cur.month, true);
+  app.querySelectorAll('.bgrp').forEach(g => g.ontoggle = () => { BAL_OPEN[g.dataset.g] = g.open; });
   if ($('#bl_new')) $('#bl_new').onclick = async () => {
     const { data: nm, error: e } = await sb.rpc('aplp_bal_new_month'); if (e) return alert(e.message);
     location.hash = 'balance=' + nm;
   };
-  if (!editing) return;
+  if (!can) return;
   const recalc = () => {
     const col = Math.round(num($('#bl_col').value) * 100);
     let sp = 0;
     app.querySelectorAll('.bgrp').forEach(g => { let s = 0; g.querySelectorAll('.bl_a').forEach(i => s += Math.round(num(i.value) * 100)); g.querySelector('.gsum').textContent = lei(s); sp += s; });
     const rest = cur.carry + col - sp;
     $('#bl_sp').textContent = lei(sp); $('#bl_rest').textContent = lei(rest); $('#bl_rest').className = 'cv ' + (rest < 0 ? 'debt' : 'adv');
+    const me = app.querySelector('.ballist a.on span'); if (me) { me.textContent = lei(rest); me.className = rest < 0 ? 'debt' : 'adv'; }
   };
-  const bind = root => root.querySelectorAll('input,textarea').forEach(i => i.oninput = () => { if (i.tagName === 'TEXTAREA') i.rows = rowsOf(i.value); recalc(); });
-  bind(app);
-  $('#bl_auto').onclick = () => { $('#bl_col').value = v(d.auto); recalc(); };
+  const mark = (el, ok, msg) => { el.textContent = msg; el.className = 'bl_st ' + (ok ? 'ok' : 'err'); if (ok) setTimeout(() => { if (el.textContent === msg) el.textContent = ''; }, 2500); };
+  const saveRow = async tr => {
+    const st = tr.querySelector('.bl_st'), c = tr.querySelector('.bl_c').value.trim(), a = tr.querySelector('.bl_a').value.trim(), n = tr.querySelector('.bl_n').value;
+    if (!c) { if (a || n.trim()) mark(st, false, 'нет названия'); return; }
+    const key = c + '|' + a + '|' + n; if (tr.dataset.saved === key) return;
+    st.textContent = 'сохраняю…'; st.className = 'bl_st';
+    const { data: id, error: e } = await sb.rpc('aplp_bal_item_set', { p_month: cur.month, p_id: tr.dataset.id ? +tr.dataset.id : null, p_category: c,
+      p_amount: a === '' ? null : num(a), p_note: n, p_grp: tr.closest('.bgrp').dataset.g });
+    if (e) return mark(st, false, e.message);
+    tr.dataset.id = id; tr.dataset.saved = key; mark(st, true, '✓ сохранено');
+    const r = L.find(x => x.month === cur.month); if (r) { r.rest = null; }
+  };
+  const bindRow = tr => {
+    tr.dataset.saved = tr.querySelector('.bl_c').value.trim() + '|' + tr.querySelector('.bl_a').value.trim() + '|' + tr.querySelector('.bl_n').value;
+    tr.querySelectorAll('input,textarea').forEach(i => {
+      i.oninput = () => { if (i.tagName === 'TEXTAREA') i.rows = rowsOf(i.value); recalc(); };
+      i.onchange = () => saveRow(tr);
+    });
+  };
+  app.querySelectorAll('tr.bli').forEach(bindRow);
+  const saveCol = async () => {
+    const { error: e } = await sb.rpc('aplp_bal_collected_set', { p_month: cur.month, p_amount: $('#bl_col').value.trim() === '' ? null : num($('#bl_col').value), p_note: $('#bl_coln').value });
+    mark($('#bl_colst'), !e, e ? e.message : '✓ сохранено');
+  };
+  $('#bl_col').oninput = recalc; $('#bl_col').onchange = saveCol;
+  $('#bl_coln').oninput = () => { $('#bl_coln').rows = rowsOf($('#bl_coln').value); }; $('#bl_coln').onchange = saveCol;
+  $('#bl_auto').onclick = () => { $('#bl_col').value = v(d.auto); recalc(); saveCol(); };
   app.querySelectorAll('.badd').forEach(b => b.onclick = () => {
-    const t = document.createElement('tbody'); t.innerHTML = itemEdit({});
-    const tr = t.firstElementChild; b.closest('tr').before(tr); bind(tr); tr.querySelector('.bl_c').focus();
+    const t = document.createElement('tbody'); t.innerHTML = itemRow({});
+    const tr = t.firstElementChild; b.closest('tr').before(tr); bindRow(tr); tr.querySelector('.bl_c').focus();
   });
-  $('#bl_cancel').onclick = () => showBalance(cur.month);
-  $('#bl_save').onclick = async () => {
-    $('#bl_err').textContent = ''; $('#bl_save').disabled = true;
-    const items = [];
-    app.querySelectorAll('.bgrp').forEach(g => g.querySelectorAll('tr.bli').forEach(tr => items.push({ grp: g.dataset.g, category: tr.querySelector('.bl_c').value,
-      amount: tr.querySelector('.bl_a').value.trim() === '' ? '' : num(tr.querySelector('.bl_a').value), note: tr.querySelector('.bl_n').value })));
-    const { error: e } = await sb.rpc('aplp_bal_save', { p_month: cur.month, p: { collected: num($('#bl_col').value), collected_note: $('#bl_coln').value, items } });
-    $('#bl_save').disabled = false;
-    if (e) return $('#bl_err').textContent = e.message;
-    showBalance(cur.month);
-  };
 }
 
 // ---------- дополнительные сборы ----------
