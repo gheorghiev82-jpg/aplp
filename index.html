@@ -59,6 +59,14 @@
   .rc td.n { text-align:right; white-space:nowrap; } .rc tr.t td { font-weight:bold; border-top:1.5px solid #555; }
   .rc .pay td.n { font-size:16px; } .rc .mrow { display:flex; align-items:baseline; } .rc .mrow .ml { white-space:nowrap; }
   .rc .mrow .mm { flex:1; text-align:center; font-size:16px; font-weight:bold; } .rc .mrow .mv { font-size:16px; white-space:nowrap; } .rc .per { font-size:14px; }
+  #bills_btn { position:fixed; right:14px; bottom:14px; z-index:60; font-size:17px; padding:12px 18px; border-radius:24px; background:#0f7b5f; color:#fff; border:0; box-shadow:0 2px 8px rgba(0,0,0,.25); cursor:pointer; }
+  #bills { position:fixed; right:10px; top:10px; z-index:61; background:#fff; border:2px solid #0f7b5f; border-radius:12px; padding:10px 12px; box-shadow:0 4px 18px rgba(0,0,0,.25); display:none; max-height:calc(100vh - 20px); overflow:auto; }
+  #bills .bit { display:flex; align-items:center; gap:6px; font-size:18px; white-space:nowrap; margin-top:4px; }
+  #bills .bit b { display:inline-block; min-width:44px; text-align:right; } #bills .bit span { display:inline-block; min-width:70px; text-align:right; }
+  #bills input { width:64px; font-size:19px; padding:4px 6px; text-align:right; border:3px solid #f28c28; background:#fff8ef; border-radius:6px; }
+  #bills .btot { margin-top:8px; padding-top:6px; border-top:2px solid #0f7b5f; font-size:20px; font-weight:bold; display:flex; justify-content:space-between; gap:10px; }
+  #bills .brst { background:#c62828; color:#fff; border:0; border-radius:8px; padding:8px 14px; font-size:17px; } #bills .bcls { background:#e6e6e6; border:0; border-radius:8px; padding:8px 14px; font-size:17px; }
+  #bills_cmp { margin-top:6px; font-size:16px; white-space:normal; max-width:280px; }
   .bi.wrap .bro, .bi.wrap .bru { display:block; } .bi.wrap .bsep { display:none; }
   .rcwrap.measure .rc { width:210mm; max-width:none; font-size:13pt; }
   @page { size:A4 portrait; margin:0; }
@@ -68,7 +76,7 @@
 </style>
 </head>
 <body>
-<header><h1>APLP 51/301</h1><span id="who"></span><button id="out" style="display:none">Выйти</button></header>
+<header><h1>APLP 51/301</h1><button id="cashbtn" style="display:none">💵 Касса</button><span id="who"></span><button id="out" style="display:none">Выйти</button></header>
 <main id="app"><div class="box">Загрузка…</div></main>
 
 <script type="module">
@@ -360,9 +368,95 @@ function showReceipt(c, r, x) {
     <a href="#apt=${encodeURIComponent(c.apt)}" style="margin-left:12px">К карточке</a></p>`;
 }
 
+// ---------- касса ----------
+const isoOf = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const BILLS = [1000, 500, 200, 100, 50, 20, 10, 5, 1];
+let BQ = {}; try { BQ = JSON.parse(localStorage.getItem('aplp_bills') || '{}') || {}; } catch (e) { BQ = {}; }
+
+async function showCash(from, to) {
+  const today = isoOf(new Date());
+  from = from || today; to = to || from;
+  app.innerHTML = `<div class="box noprint">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end">
+        <label class="muted">С<br><input type="date" id="c_from" value="${from}" style="font-size:17px;padding:8px"></label>
+        <label class="muted">По<br><input type="date" id="c_to" value="${to}" style="font-size:17px;padding:8px"></label>
+        <button class="big" data-q="t">Сегодня</button><button class="big" data-q="y">Вчера</button><button class="big" data-q="m">Этот месяц</button>
+      </div></div>
+    <div class="box"><div class="muted">Собрано ${from === to ? 'за ' + dmy(from) : 'с ' + dmy(from) + ' по ' + dmy(to)}</div>
+      <div class="big-sum adv" id="c_tot">…</div><div class="muted" id="c_cnt"></div><div id="c_close"></div></div>
+    <div class="box" id="c_list">Загружаю…</div>
+    <button id="bills_btn" class="noprint">💵 Счётчик купюр</button>
+    <div id="bills" class="noprint"><b>💵 Счётчик купюр</b>
+      <div id="bills_rows">${BILLS.map(d => `<div class="bit"><b>${d}</b> × <input inputmode="numeric" data-d="${d}" value="${BQ[d] || ''}"> = <span id="bs_${d}">0</span></div>`).join('')}</div>
+      <div class="btot"><span>Итого</span><span id="bills_tot">0</span></div><div id="bills_cmp"></div>
+      <div style="display:flex;gap:8px;margin-top:8px"><button class="brst" id="bills_rst">C — Сбросить</button><button class="bcls" id="bills_cls">Закрыть</button></div></div>`;
+  const go = (f, t) => { location.hash = 'cash=' + f + (t && t !== f ? '&to=' + t : ''); };
+  $('#c_from').onchange = () => go($('#c_from').value, $('#c_to').value < $('#c_from').value ? $('#c_from').value : $('#c_to').value);
+  $('#c_to').onchange = () => go($('#c_from').value, $('#c_to').value);
+  document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
+    const d = new Date();
+    if (b.dataset.q === 't') go(today);
+    if (b.dataset.q === 'y') { d.setDate(d.getDate() - 1); go(isoOf(d)); }
+    if (b.dataset.q === 'm') go(today.slice(0, 8) + '01', today);
+  });
+  // счётчик купюр
+  let target = null;
+  const billsSum = () => BILLS.reduce((a, d) => a + d * (parseInt(BQ[d] || 0, 10) || 0), 0);
+  const upd = () => {
+    BILLS.forEach(d => { $('#bs_' + d).textContent = (d * (parseInt(BQ[d] || 0, 10) || 0)).toLocaleString('ru-RU'); });
+    const t = billsSum() * 100;
+    $('#bills_tot').textContent = lei(t) + ' лей';
+    if (target != null) {
+      const df = t - target;
+      $('#bills_cmp').innerHTML = 'Собрано: <b>' + lei(target) + '</b> · ' + (df === 0 ? '<b style="color:#1f7a4d">✓ сходится</b>'
+        : df > 0 ? `<b style="color:#b26a00">купюр больше на ${lei(df)}</b>` : `<b style="color:#c62828">не хватает ${lei(-df)}</b>`);
+    }
+    try { localStorage.setItem('aplp_bills', JSON.stringify(BQ)); } catch (e) {}
+  };
+  $('#bills_rows').oninput = e => { const i = e.target; if (!i.dataset.d) return; i.value = i.value.replace(/[^0-9]/g, ''); BQ[i.dataset.d] = i.value; upd(); };
+  $('#bills_rst').onclick = () => { BQ = {}; document.querySelectorAll('#bills_rows input').forEach(i => i.value = ''); upd(); };
+  $('#bills_btn').onclick = () => { const b = $('#bills'); b.style.display = b.style.display === 'block' ? 'none' : 'block'; };
+  $('#bills_cls').onclick = () => { $('#bills').style.display = 'none'; };
+  upd();
+
+  const { data: d, error } = await sb.rpc('aplp_cash', { p_from: from, p_to: to });
+  if (error) return $('#c_list').innerHTML = `<span class="err">${esc(error.message)}</span>`;
+  target = d.total; upd();
+  $('#c_tot').textContent = lei(d.total) + ' лей';
+  $('#c_cnt').textContent = 'Оплат: ' + d.payments.length;
+  let day = '';
+  $('#c_list').innerHTML = d.payments.length ? '<table><tr><th>Время</th><th>Кв.</th><th>За что</th><th class="r">Сумма</th></tr>' + d.payments.map(p => {
+      let h = '';
+      if (from !== to && p.paid_on !== day) { day = p.paid_on; h = `<tr class="grp"><td colspan="4">${dmy(p.paid_on)}</td></tr>`; }
+      return h + `<tr><td>${p.source === 'import' ? '<span class="muted">из таблицы</span>' : esc(p.at)}</td><td><a href="#apt=${encodeURIComponent(p.apt)}"><b>${esc(p.apt)}</b></a></td><td class="muted">${esc(p.why || '')}</td><td class="r"><b>${lei(p.amount)}</b></td></tr>`;
+    }).join('') + '</table>' : '<p class="muted">Оплат нет.</p>';
+  // закрытие дня
+  const closed = (d.closed || []).find(x => x.day === from);
+  if (from === to) {
+    if (closed) $('#c_close').innerHTML = `<p style="color:#1f7a4d"><b>Касса за ${dmy(from)} закрыта</b> ${esc(closed.at)}: купюр ${lei(closed.counted)}, оплат ${lei(closed.expected)}${closed.note ? ' · ' + esc(closed.note) : ''}</p>`;
+    else if (ME && ['owner', 'cashier'].includes(ME.role)) {
+      $('#c_close').innerHTML = `<p><button class="big green" id="c_do">Закрыть кассу за ${dmy(from)}</button></p><div id="c_note" style="display:none"><p class="err" id="c_msg"></p>
+        <textarea id="c_txt" rows="2" style="width:100%;font-size:17px" placeholder="Почему не сходится"></textarea><p><button class="big" id="c_do2">Закрыть с пояснением</button></p></div>`;
+      const close = async (note) => {
+        const bills = {}; BILLS.forEach(b => { const n = parseInt(BQ[b] || 0, 10) || 0; if (n) bills[b] = n; });
+        const { error: e } = await sb.rpc('aplp_close_day', { p_day: from, p_bills: bills, p_note: note || '' });
+        if (e) { $('#c_note').style.display = ''; $('#c_msg').textContent = e.message; return; }
+        BQ = {}; try { localStorage.removeItem('aplp_bills'); } catch (x) {}
+        showCash(from, to);
+      };
+      $('#c_do').onclick = () => {
+        if (billsSum() * 100 !== d.total) { $('#bills').style.display = 'block'; $('#c_note').style.display = ''; $('#c_msg').textContent = 'Купюры не сходятся с оплатами. Пересчитайте или напишите пояснение.'; return; }
+        close('');
+      };
+      $('#c_do2').onclick = () => close($('#c_txt').value);
+    }
+  }
+}
+
 // ---------- навигация ----------
 async function route() {
   const p = new URLSearchParams(location.hash.slice(1));
+  if (p.has('cash')) return showCash(p.get('cash'), p.get('to'));
   if (p.get('apt')) return showCard(p.get('apt'), p.get('tab'));
   return showList();
 }
@@ -373,6 +467,7 @@ async function start() {
   ME = data || {};
   $('#who').textContent = ME.name || ME.email || '';
   $('#out').style.display = '';
+  if (['owner', 'cashier', 'accountant'].includes(ME.role)) { $('#cashbtn').style.display = ''; $('#cashbtn').onclick = () => { location.hash = 'cash=' + isoOf(new Date()); }; }
   if (!ME.role) {
     app.innerHTML = `<div class="box"><h2>Доступ ещё не выдан</h2><p>Вы вошли как <b>${esc(ME.email)}</b>. Председатель должен выдать вам роль.</p></div>`;
     return;
