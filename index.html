@@ -624,7 +624,7 @@ async function showBalance(mon) {
   const saveRow = async tr => {
     const st = tr.querySelector('.bl_st'), c = tr.querySelector('.bl_c').value.trim(), a = tr.querySelector('.bl_a').value.trim(), n = tr.querySelector('.bl_n').value;
     const gk = tr.closest('.bgrp').dataset.g;
-    if (!c && (gk !== 'repair' || (!a && !n.trim()))) { if (a || n.trim()) mark(st, false, 'нет названия'); return; }
+    if (!c && (gk !== 'repair' || (!a && !n.trim() && !tr.dataset.id))) { if (a || n.trim()) mark(st, false, 'нет названия'); return; }
     const key = c + '|' + a + '|' + n; if (tr.dataset.saved === key) return;
     st.textContent = 'сохраняю…'; st.className = 'bl_st';
     const { data: id, error: e } = await sb.rpc('aplp_bal_item_set', { p_month: cur.month, p_id: tr.dataset.id ? +tr.dataset.id : null, p_category: c,
