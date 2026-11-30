@@ -1266,9 +1266,9 @@ async function showArchive(mon, f) {
   if (error) return paper.innerHTML = `<p class="err">${esc(error.message)}</p>`;
   const all = data.rows;
   if (!all.length) return paper.innerHTML = `<p class="muted">За ${ym(mon).toLowerCase()} данных нет.</p>`;
-  const fin = all.filter(x => !old || x.last);
+  const fin = all;
   const paidApts = new Set(all.filter(x => x.paid > 0).map(x => x.apt));
-  const rows = all.filter(x => f === 'paid' ? x.paid > 0 : f === 'unpaid' ? !paidApts.has(x.apt) : f === 'debt' ? (!old || x.last) && x.end < -40 : true);
+  const rows = all.filter(x => f === 'paid' ? x.paid > 0 : f === 'unpaid' ? !paidApts.has(x.apt) : f === 'debt' ? x.end < -40 : true);
   const S = k => rows.reduce((a, x) => a + (+x[k] || 0), 0);
   const sg = v => v < -0.4 ? `<span class="debt">−${lei(-v)}</span>` : v > 0.4 ? `<span class="adv">+${lei(v)}</span>` : '0';
   const z = v => v ? lei(v) : '';
@@ -1277,7 +1277,7 @@ async function showArchive(mon, f) {
   const n3 = v => v ? String(Math.round(v * 1000) / 1000).replace('.', ',') : '';
   const cols = old ? [
     ['№', 'c', (x, i) => i + 1],
-    ['Кв.', 'c', x => `<a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a>${x.seq > 1 ? '<br><span class="muted" style="font-size:11px">' + x.seq + '-я опл.</span>' : ''}`],
+    ['Кв.', 'c', x => `<a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a>`],
     ['Ф.И.О.', '', x => esc(x.name || '')],
     ['Жиль&shy;цов', 'c', x => x.residents ?? ''],
     ['Метраж, м²', 'r', x => x.area != null ? String(x.area).replace('.', ',') : ''],
