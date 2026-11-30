@@ -93,6 +93,7 @@
   .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px; }
   .tile { display:flex; gap:14px; background:#fff; border:1px solid var(--b); border-top:6px solid; border-radius:12px; padding:16px; text-decoration:none; color:var(--ink); box-shadow:0 2px 6px rgba(0,0,0,.06); min-height:150px; }
   .tile.soon { opacity:.55; }
+  @media (min-width:760px) { .tiles { grid-template-columns:repeat(3, 1fr); } .tiles .tile:first-child { grid-row:span 3; flex-direction:column; align-items:flex-start; padding:22px; } .tiles .tile:first-child .ti { flex:0 0 96px; width:96px; height:96px; font-size:48px; } .tiles .tile:first-child .tt2 { flex:1; } .tiles .tile:first-child .tt2 b { font-size:28px; } .tiles .tile:first-child .tt2 span { font-size:18px; } .tiles .tile:first-child .tt2 i { font-size:18px; } }
   .tile .ti { flex:0 0 64px; height:64px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:30px; }
   .tile .tt2 { display:flex; flex-direction:column; gap:6px; } .tile .tt2 b { font-size:20px; } .tile .tt2 span { color:var(--muted); font-size:15px; } .tile .tt2 i { font-style:normal; font-weight:bold; font-size:15px; margin-top:auto; }
   .bi.wrap .bro, .bi.wrap .bru { display:block; } .bi.wrap .bsep { display:none; }
