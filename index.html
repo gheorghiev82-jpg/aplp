@@ -45,6 +45,337 @@
   .receipt { font-family:'Times New Roman', serif; font-size:18px; max-width:560px; margin:0 auto; border:1px solid #000; padding:20px; background:#fff; color:#000; }
   .receipt h3 { text-align:center; margin:0 0 4px; }
   .receipt .c { text-align:center; }
+  .receipt td { border:0; padding:5px 8px 5px 0; }
+  .receipt .ru { color:#444; font-size:14px; }
+  .receipt .copy { text-align:right; font-size:13px; color:#444; margin-bottom:6px; }
+  .cut { text-align:center; color:#888; margin:14px 0; letter-spacing:1px; overflow:hidden; white-space:nowrap; }
+  @page { size:A4 portrait; margin:10mm; }
+  @media print { .receipt { font-size:16px; padding:14px; page-break-inside:avoid; } .cut { margin:8mm 0; } }
+  @media print { header, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } .box { border:0; } }
+  @media (max-width:600px) { body { font-size:17px; } .big-sum { font-size:26px; } td, th { font-size:15px; } }
+</style>
+</head>
+<body>
+<header><h1>APLP 51/301</h1><span id="who"></span><button id="out" style="display:none">Выйти</button></header>
+<main id="app"><div class="box">Загрузка…</div></main>
+
+<script type="module">
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+const sb = createClient('https://ustghvovjvwvrbqusank.supabase.co', 'sb_publishable_LD99Fa6nAobdPWSNFU-3yA__6FbEF23');
+const $ = (s) => document.querySelector(s);
+const app = $('#app');
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const lei = (b) => (b / 100).toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const MONTHS = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+const ym = (s) => { if (!s) return '—'; const [y, m] = s.split('-'); return MONTHS[+m - 1] + ' ' + y; };
+const KIND = { owner:'Собственник', tenant:'Съёмщик', resident:'Плательщик', trustee:'Доверенное лицо', relative:'Родственник' };
+const GRADES = [
+  { max:0, t:'Добросовестный плательщик', c:'#3b7d4f', bg:'#eef7f0', bd:'#9cc9a8' },
+  { max:2, t:'Плательщик с задержкой', c:'#9a6b00', bg:'#fff8d6', bd:'#f0c419' },
+  { max:5, t:'Нестабильный плательщик', c:'#d9534f', bg:'#fff1f0', bd:'#f1a9a7' },
+  { max:11, t:'Неплательщик', c:'#c62828', bg:'#fdeeee', bd:'#e57373' },
+  { max:1e9, t:'Злостный неплательщик', c:'#c62828', bg:'#fde7e7', bd:'#c62828' }];
+let ME = null, LIST = null;
+
+function money(b) {
+  if (Math.abs(b) < 1) return '<span class="money">0,00</span>';
+  return b < 0 ? `<span class="money debt">долг ${lei(-b)}</span>` : `<span class="money adv">аванс ${lei(b)}</span>`;
+}
+
+// ---------- вход ----------
+async function showLogin(msg) {
+  app.innerHTML = `<div class="box"><h2>Вход</h2>
+    <p>Введите вашу почту — на неё придёт письмо с кодом входа.</p>
+    <p><input id="em" type="email" placeholder="почта@gmail.com" style="width:100%"></p>
+    <p><button class="big" id="send">Получить код</button></p>
+    <div id="step2" style="display:none"><p>Код из письма:</p><p><input id="code" inputmode="numeric" style="width:200px"> <button class="big" id="ok">Войти</button></p></div>
+    <p class="err" id="lerr">${esc(msg || '')}</p></div>`;
+  $('#send').onclick = async () => {
+    const email = $('#em').value.trim(); if (!email) return;
+    $('#lerr').textContent = '';
+    const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: true, emailRedirectTo: location.href.split('#')[0] } });
+    if (error) return $('#lerr').textContent = 'Ошибка: ' + error.message;
+    $('#step2').style.display = '';
+    $('#lerr').innerHTML = '<span style="color:#1f7a4d">Письмо отправлено. Введите код или нажмите ссылку в письме.</span>';
+  };
+  $('#ok').onclick = async () => {
+    const { error } = await sb.auth.verifyOtp({ email: $('#em').value.trim(), token: $('#code').value.trim(), type: 'email' });
+    if (error) return $('#lerr').textContent = 'Неверный код: ' + error.message;
+    start();
+  };
+}
+
+// ---------- список ----------
+async function showList() {
+  if (!LIST) {
+    app.innerHTML = '<div class="box">Загружаю квартиры…</div>';
+    const { data, error } = await sb.rpc('aplp_list');
+    if (error) return app.innerHTML = `<div class="box err">Ошибка: ${esc(error.message)}</div>`;
+    LIST = data;
+  }
+  app.innerHTML = `<div class="box"><input id="q" placeholder="Номер квартиры или фамилия" autofocus><div class="list" id="lst"></div></div>`;
+  const draw = () => {
+    const q = $('#q').value.trim().toLowerCase();
+    const rows = LIST.filter(x => !q || x.apt.toLowerCase() === q || x.apt.toLowerCase().startsWith(q) || (x.names || '').toLowerCase().includes(q));
+    $('#lst').innerHTML = rows.slice(0, 300).map(x => `<div class="row" data-a="${esc(x.apt)}"><span class="n">${esc(x.apt)}</span><span class="nm">${esc(x.names || '')}${x.merged ? ' · объединена' : ''}</span>${money(x.balance)}</div>`).join('')
+      || '<p class="muted">Ничего не найдено</p>';
+    document.querySelectorAll('.row').forEach(r => r.onclick = () => { location.hash = 'apt=' + encodeURIComponent(r.dataset.a); });
+  };
+  $('#q').oninput = draw; draw();
+}
+
+// ---------- карточка ----------
+function groupLines(lines) {
+  // Группы: остаток, неоплаченные взносы (по одинаковой сумме подряд), вода, оплаты, прочее
+  const out = [];
+  let g = null;
+  for (const l of lines) {
+    const isFee = l.t === 'c' && l.s === 'fee' && l.k === 'opening';
+    if (isFee && g && g.fee && g.amt === l.amt && g.sign === Math.sign(l.amt)) { g.items.push(l); g.to = l.d; continue; }
+    g = isFee ? { fee: true, amt: l.amt, sign: Math.sign(l.amt), from: l.d, to: l.d, items: [l] } : { fee: false, items: [l] };
+    out.push(g);
+  }
+  return out;
+}
+const mmyy = (d) => d.slice(5, 7) + '.' + d.slice(0, 4);
+const dmy = (d) => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4);
+
+async function showCard(apt, tab) {
+  app.innerHTML = '<div class="box">Загружаю карточку…</div>';
+  const { data: c, error } = await sb.rpc('aplp_card', { p_apt: apt });
+  if (error) return app.innerHTML = `<div class="box err">Ошибка: ${esc(error.message)}</div>`;
+  if (!c) return app.innerHTML = `<div class="box">Квартира ${esc(apt)} не найдена. <a href="#">К списку</a></div>`;
+  const gr = c.unpaid_months == null ? null : GRADES.find(g => c.unpaid_months <= g.max);
+  const flags = c.flags || {};
+  const canHist = ME && ['owner', 'accountant'].includes(ME.role);
+  app.innerHTML = `
+    <div class="box">
+      <a href="#" style="font-size:16px">← К списку квартир</a>
+      <h2 style="margin:8px 0 4px">Квартира ${esc(c.apt)}${c.merged ? ` <span class="muted">(объединена с кв. ${esc(c.merged)})</span>` : ''}</h2>
+      ${gr ? `<span class="grade" style="color:${gr.c};background:${gr.bg};border-color:${gr.bd}">${gr.t}</span>` : '<span class="grade" style="color:#5b6577;border-color:#c9ced6">Нет данных об оплате</span>'}
+      <div style="margin-top:12px" class="big-sum">${Math.abs(c.balance) < 1 ? 'Долга нет' : c.balance < 0 ? `<span class="debt">Долг ${lei(-c.balance)} лей</span>` : `<span class="adv">Аванс ${lei(c.balance)} лей</span>`}</div>
+      <div class="muted">Оплачено по: ${ym(c.paid_through)}${c.unpaid_months ? ` · не оплачено месяцев: ${c.unpaid_months}` : ''}</div>
+      ${c.info ? `<div class="info">${esc(c.info)}</div>` : ''}
+      ${ME && ['owner','cashier'].includes(ME.role) ? `<p class="noprint"><button class="big green" id="paybtn">Принять оплату</button></p>` : ''}
+    </div>
+    <div class="tabs">
+      <button data-t="debt" class="${tab !== 'people' && tab !== 'hist' ? 'on' : ''}">Расшифровка долга</button>
+      <button data-t="people" class="${tab === 'people' ? 'on' : ''}">Квартира и жильцы</button>
+      ${canHist ? `<button data-t="hist" class="${tab === 'hist' ? 'on' : ''}">История</button>` : ''}
+    </div>
+    <div class="box" id="tabbody"></div>`;
+  const pb = $('#paybtn'); if (pb) pb.onclick = () => { location.hash = 'apt=' + encodeURIComponent(apt) + '&tab=pay'; };
+  if (tab === 'pay') return showPay(c);
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { location.hash = 'apt=' + encodeURIComponent(apt) + '&tab=' + b.dataset.t; });
+  const body = $('#tabbody');
+  if (tab === 'people') {
+    body.innerHTML = `<div class="people">
+      <div><b>Площадь:</b> ${c.area ?? '—'} м² · <b>Жильцов:</b> ${c.residents ?? '—'}</div>
+      ${(c.people || []).map(p => `<div><b>${KIND[p.kind] || p.kind}:</b> ${esc(p.name)}${p.phone ? ' · ' + esc(p.phone) : ''}</div>`).join('')}
+      ${flags.concierge ? '<div><b>Консильер</b></div>' : ''}
+      <div><b>Не платит за:</b> ${flags.exempt ? esc(flags.exempt) : 'Платит за все услуги'}</div>
+      ${flags.water_mode ? `<div><b>Вода:</b> ${esc(flags.water_mode)}</div>` : ''}
+      ${flags.seal ? `<div><b>Пломба:</b> ${esc(flags.seal)}</div>` : ''}
+      ${flags.metro_date ? `<div><b>Поверка счётчика:</b> ${esc(flags.metro_date)}</div>` : ''}
+    </div>`;
+    return;
+  }
+  if (tab === 'hist') {
+    body.innerHTML = 'Загружаю историю…';
+    const { data: h, error: he } = await sb.rpc('aplp_history', { p_apt: apt });
+    if (he) return body.innerHTML = `<span class="err">${esc(he.message)}</span>`;
+    body.innerHTML = h.length ? `<table><tr><th>Когда</th><th>Что</th></tr>${h.map(x => `<tr><td>${dmy(x.at.slice(0, 10))}</td><td>${esc(x.what)}: ${esc(x.text)}</td></tr>`).join('')}</table>` : '<p class="muted">Записей нет.</p>';
+    return;
+  }
+  // Расшифровка: начисления — плюсом к долгу, оплаты — минусом
+  const groups = groupLines(c.lines || []);
+  let html = '<table><tr><th>Дата / период</th><th>Что</th><th class="r">Долг +</th><th class="r">Оплата −</th></tr>';
+  groups.forEach((g, gi) => {
+    if (g.fee && g.items.length > 1) {
+      const sum = g.items.reduce((s, x) => s + x.amt, 0);
+      const word = g.sign > 0 ? 'не оплачены' : 'оплачены заранее';
+      html += `<tr class="grp" data-g="${gi}"><td>${mmyy(g.from)} – ${mmyy(g.to)}</td><td>Взносы ${word}: ${g.items.length} мес. × ${lei(Math.abs(g.amt))} ▸</td>
+        <td class="r">${sum > 0 ? lei(sum) : ''}</td><td class="r">${sum < 0 ? lei(-sum) : ''}</td></tr>`;
+      g.items.forEach(x => html += `<tr class="it it${gi}" style="display:none"><td class="muted">${mmyy(x.d)}</td><td class="muted">${esc(x.why)}</td><td class="r muted">${x.amt > 0 ? lei(x.amt) : ''}</td><td class="r muted">${x.amt < 0 ? lei(-x.amt) : ''}</td></tr>`);
+      return;
+    }
+    for (const x of g.items) {
+      const isPay = x.t === 'p';
+      const date = isPay ? dmy(x.d) : mmyy(x.d);
+      const debit = isPay ? (x.amt < 0 ? -x.amt : 0) : (x.amt > 0 ? x.amt : 0);
+      const credit = isPay ? (x.amt > 0 ? x.amt : 0) : (x.amt < 0 ? -x.amt : 0);
+      html += `<tr><td>${date}</td><td>${isPay ? '<b>Оплата</b> · ' : ''}${esc(x.why)}</td><td class="r">${debit ? lei(debit) : ''}</td><td class="r">${credit ? lei(credit) : ''}</td></tr>`;
+    }
+  });
+  html += `<tr class="tot"><td colspan="2">Итого</td><td class="r">${lei(c.charged)}</td><td class="r">${lei(c.paid)}</td></tr>
+    <tr class="tot"><td colspan="2">${c.balance < 0 ? 'Долг' : 'Аванс'}</td><td class="r" colspan="2">${lei(Math.abs(c.balance))} лей</td></tr></table>`;
+  body.innerHTML = html;
+  document.querySelectorAll('tr.grp').forEach(tr => tr.onclick = () => document.querySelectorAll('.it' + tr.dataset.g).forEach(r => r.style.display = r.style.display ? '' : 'none'));
+}
+
+// ---------- приём оплаты ----------
+const RO_MONTHS = ['ianuarie','februarie','martie','aprilie','mai','iunie','iulie','august','septembrie','octombrie','noiembrie','decembrie'];
+const roYm = (s) => { if (!s) return ''; const [y, m] = s.split('-'); return RO_MONTHS[+m - 1] + ' ' + y; };
+const num = (v) => { const x = parseFloat(String(v).split(' ').join('').replace(',', '.')); return isNaN(x) ? 0 : x; };
+
+async function showPay(c) {
+  const body = $('#tabbody') || app;
+  document.querySelector('.tabs').style.display = 'none';
+  body.innerHTML = 'Загружаю…';
+  const { data: info, error } = await sb.rpc('aplp_pay_info', { p_apt: c.apt });
+  if (error) return body.innerHTML = `<span class="err">${esc(error.message)}</span>`;
+  const key = crypto.randomUUID();
+  const price = info.water_price || 0, fee = info.fee || 0;
+  const unpaid = c.unpaid_months || 0;
+  const payer = (c.people || [])[0]?.name || '';
+  const noMeter = !info.meters.length && info.norm;
+  body.innerHTML = `<div class="pay">
+    <h3 style="margin-top:0">Приём оплаты · кв. ${esc(c.apt)}</h3>
+    <div class="line"><span>Долг сейчас</span><b>${c.balance < 0 ? lei(-c.balance) : '0,00'} лей</b></div>
+    <div class="line"><span>Взнос в месяц</span><b>${lei(fee)} лей</b></div>
+    <div class="line"><span>Оплачено по</span><b>${ym(c.paid_through)}</b></div>
+    ${info.meters.map(m => `<label>Вода: ${esc(m.label)} (прошлое ${m.last ?? '—'}${m.month ? ', ' + m.month : ''})</label>
+      <input class="rd" data-id="${m.id}" data-last="${m.last ?? ''}" inputmode="decimal" placeholder="новое показание">`).join('')}
+    ${noMeter ? `<label>Вода по норме (${esc(info.norm)} м³ × ${info.residents || 1} жильца), месяцев</label><input id="norm" inputmode="numeric" value="0">` : ''}
+    ${info.water_mode && /напрямую/.test(info.water_mode) ? '<p class="muted">Воду платит напрямую в Apa Canal.</p>' : ''}
+    <label>Сколько месяцев взносов оплачивает</label><input id="months" inputmode="numeric" value="${unpaid}">
+    <div class="line"><span>Вода</span><b id="w">0,00</b></div>
+    <div class="line"><span>Взносы вперёд (сверх долга)</span><b id="ahead">0,00</b></div>
+    <div class="line"><span>К оплате</span><span class="sum" id="due">0,00</span></div>
+    <label>Плательщик</label><input id="payer" value="${esc(payer)}">
+    <label>Получено, лей</label><input id="amt" inputmode="decimal">
+    <p class="err" id="perr"></p>
+    <p><button class="big green" id="accept">Принять</button> <a href="#apt=${encodeURIComponent(c.apt)}" style="margin-left:12px">Отмена</a></p>
+  </div>`;
+  const calc = () => {
+    let m3 = 0;
+    document.querySelectorAll('.rd').forEach(i => { if (i.value !== '' && i.dataset.last !== '') m3 += Math.max(0, num(i.value) - num(i.dataset.last)); });
+    if ($('#norm')) m3 += num(info.norm) * (info.residents || 1) * num($('#norm').value);
+    const water = Math.round(m3 * price);
+    const months = Math.max(0, Math.round(num($('#months').value)));
+    const ahead = Math.max(0, months - unpaid) * fee;
+    const due = Math.max(0, -c.balance) + water + ahead;
+    $('#w').textContent = lei(water) + (m3 ? ` (${m3} м³)` : '');
+    $('#ahead').textContent = lei(ahead);
+    $('#due').textContent = lei(due) + ' лей';
+  };
+  body.querySelectorAll('input').forEach(i => i.oninput = calc);
+  calc();
+  $('#accept').onclick = async () => {
+    const amount = Math.round(num($('#amt').value) * 100);
+    if (amount <= 0) return $('#perr').textContent = 'Укажите полученную сумму';
+    const readings = [...document.querySelectorAll('.rd')].filter(i => i.value !== '').map(i => ({ meter_id: +i.dataset.id, value: num(i.value) }));
+    $('#accept').disabled = true; $('#accept').textContent = 'Записываю…';
+    const { data: r, error: e } = await sb.rpc('aplp_accept_payment', { p: {
+      apt: c.apt, amount, months: Math.round(num($('#months').value)), payer: $('#payer').value.trim(),
+      client_key: key, readings, norm_months: $('#norm') ? Math.round(num($('#norm').value)) : 0 } });
+    if (e) { $('#accept').disabled = false; $('#accept').textContent = 'Принять'; return $('#perr').textContent = e.message; }
+    LIST = null;
+    showReceipt(c, r, $('#payer').value.trim());
+  };
+}
+
+const bld = (apt) => { const n = parseInt(apt, 10); return n >= 200 ? '14/1' : n >= 1 ? '14/2' : ''; };
+const RU_MONTHS = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
+const ruYm = (s) => { if (!s) return ''; const [y, m] = s.split('-'); return RU_MONTHS[+m - 1] + ' ' + y; };
+
+function showReceipt(c, r, payer) {
+  const bal = r.balance ?? 0;
+  const date = r.paid_on ? dmy(r.paid_on) : new Date().toLocaleDateString('ro-RO');
+  const row = (ro, ru, v) => `<tr><td>${ro}<br><span class="ru">${ru}</span></td><td>${v}</td></tr>`;
+  const one = (ro, ru) => `<div class="receipt">
+    <div class="copy">${ro} / ${ru}</div>
+    <h3>CHITANȚĂ / КВИТАНЦИЯ nr. ${r.receipt_no}</h3>
+    <div class="c">APLP 51/301</div>
+    <table style="margin-top:14px">
+      ${row('Data', 'Дата', `<b>${date}</b>`)}
+      ${row('Adresa', 'Адрес', `<b>str. Independenței ${bld(c.apt)}, ap. ${esc(c.apt)}</b><br><span class="ru">ул. Индепенденций ${bld(c.apt)}, кв. ${esc(c.apt)}</span>`)}
+      ${payer ? row('Plătitor', 'Плательщик', esc(payer)) : ''}
+      ${r.period_to ? row('Perioada', 'Период', `${roYm(r.period_from)} – ${roYm(r.period_to)}<br><span class="ru">${ruYm(r.period_from)} – ${ruYm(r.period_to)}</span>`) : ''}
+      ${r.water ? row('Apă', 'Вода', `${r.water_m3} m³ × ${lei(r.price)} = ${lei(r.water)} lei`) : ''}
+      ${row('Suma achitată', 'Оплачено', `<b style="font-size:22px">${lei(r.amount)} lei</b>`)}
+      ${row('Sold după plată', 'Остаток после оплаты', Math.abs(bal) < 1 ? '0,00 lei' : bal < 0 ? `datorie / долг ${lei(-bal)} lei` : `avans / аванс ${lei(bal)} lei`)}
+    </table>
+  </div>`;
+  app.innerHTML = one('Exemplar pentru locatar', 'Экземпляр для жильца') + '<div class="cut">✂ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -</div>' +
+    one('Exemplar pentru arhivă', 'Экземпляр для архива') + `
+  <p class="noprint" style="text-align:center"><button class="big" onclick="window.print()">Печать</button>
+    <a href="#apt=${encodeURIComponent(c.apt)}" style="margin-left:12px">К карточке</a></p>`;
+}
+
+// ---------- навигация ----------
+async function route() {
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (p.get('apt')) return showCard(p.get('apt'), p.get('tab'));
+  return showList();
+}
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return showLogin();
+  const { data } = await sb.rpc('aplp_me');
+  ME = data || {};
+  $('#who').textContent = ME.name || ME.email || '';
+  $('#out').style.display = '';
+  if (!ME.role) {
+    app.innerHTML = `<div class="box"><h2>Доступ ещё не выдан</h2><p>Вы вошли как <b>${esc(ME.email)}</b>. Председатель должен выдать вам роль.</p></div>`;
+    return;
+  }
+  route();
+}
+$('#out').onclick = async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); };
+window.addEventListener('hashchange', () => { if (ME && ME.role) route(); });
+sb.auth.onAuthStateChange((ev) => { if (ev === 'SIGNED_IN' && !ME) start(); });
+start();
+</script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>APLP 51/301 — Карточка квартиры</title>
+<style>
+  :root { --b:#d5dbe3; --ink:#1b2430; --muted:#5b6577; --blue:#1a56b8; --red:#b42318; --green:#1f7a4d; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Arial, Helvetica, sans-serif; font-size:18px; color:var(--ink); background:#f3f5f8; }
+  header { background:#1a56b8; color:#fff; padding:12px 16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:20px; margin:0; flex:1; }
+  header button { font-size:15px; background:rgba(255,255,255,.15); color:#fff; border:1px solid rgba(255,255,255,.4); border-radius:8px; padding:6px 12px; cursor:pointer; }
+  main { max-width:900px; margin:0 auto; padding:14px; }
+  .box { background:#fff; border:1px solid var(--b); border-radius:12px; padding:16px; margin-bottom:14px; }
+  input, button.big { font-size:20px; padding:12px 14px; border-radius:10px; border:1px solid #b8c0cc; }
+  button.big { background:var(--blue); color:#fff; border:0; cursor:pointer; }
+  #q { width:100%; }
+  .list { margin-top:10px; }
+  .row { display:flex; gap:12px; align-items:center; padding:12px 8px; border-bottom:1px solid #edf0f4; cursor:pointer; }
+  .row:hover { background:#f3f7ff; }
+  .row .n { font-weight:bold; font-size:22px; min-width:64px; }
+  .row .nm { flex:1; color:var(--muted); }
+  .money { white-space:nowrap; font-weight:bold; }
+  .debt { color:var(--red); } .adv { color:var(--green); }
+  .grade { display:inline-block; font-weight:bold; border-radius:10px; padding:4px 12px; border:2px solid; margin-top:6px; }
+  .big-sum { font-size:30px; font-weight:bold; }
+  .tabs { display:flex; gap:8px; margin:10px 0; flex-wrap:wrap; }
+  .tabs button { font-size:17px; padding:9px 16px; border-radius:10px; border:1px solid var(--b); background:#fff; cursor:pointer; }
+  .tabs button.on { background:var(--blue); color:#fff; border-color:var(--blue); }
+  table { width:100%; border-collapse:collapse; font-size:16px; }
+  td, th { padding:8px 6px; border-bottom:1px solid #edf0f4; text-align:left; vertical-align:top; }
+  td.r, th.r { text-align:right; white-space:nowrap; }
+  tr.grp td { background:#f6f8fb; font-weight:bold; cursor:pointer; }
+  tr.tot td { font-weight:bold; border-top:2px solid var(--ink); }
+  .muted { color:var(--muted); font-size:15px; }
+  .info { background:#fff8d6; border:1px solid #f0c419; border-radius:10px; padding:10px 12px; margin-top:10px; }
+  .err { color:var(--red); }
+  .people div { margin:4px 0; }
+  .pay label { display:block; margin:12px 0 4px; font-weight:bold; }
+  .pay input { width:100%; }
+  .pay .line { display:flex; justify-content:space-between; padding:6px 0; border-bottom:1px solid #edf0f4; }
+  .pay .sum { font-size:24px; font-weight:bold; }
+  button.green { background:#1f7a4d; }
+  .receipt { font-family:'Times New Roman', serif; font-size:18px; max-width:560px; margin:0 auto; border:1px solid #000; padding:20px; background:#fff; color:#000; }
+  .receipt h3 { text-align:center; margin:0 0 4px; }
+  .receipt .c { text-align:center; }
   .receipt td { border:0; padding:4px 0; }
   @media print { header, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } .box { border:0; } }
   @media (max-width:600px) { body { font-size:17px; } .big-sum { font-size:26px; } td, th { font-size:15px; } }
