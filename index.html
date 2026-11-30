@@ -259,8 +259,8 @@ async function showPay(c) {
     <div class="line"><span>Долг сейчас</span><b>${c.balance < 0 ? lei(-c.balance) : '0,00'} лей</b></div>
     <div class="line"><span>Взнос в месяц</span><b>${lei(fee)} лей</b></div>
     <div class="line"><span>Оплачено по</span><b>${ym(c.paid_through)}</b></div>
-    ${info.meters.map(m => `<label>Вода: ${esc(m.label)} (прошлое ${m.last ?? '—'}${m.month ? ', ' + m.month : ''})</label>
-      <input class="rd must" data-id="${m.id}" data-last="${m.last ?? ''}" inputmode="decimal" placeholder="новое показание">`).join('')}
+    ${info.meters.map(m => `<label>Вода: ${esc(m.label)} (прошлое ${m.last ?? '—'}${m.month ? ', ' + m.month : ''}${m.pending != null ? '; передано заранее ' + m.pending_on : ''})</label>
+      <input class="rd must" data-id="${m.id}" data-last="${m.last ?? ''}" value="${m.pending ?? ''}" inputmode="decimal" placeholder="новое показание">`).join('')}
     ${noMeter ? `<label>Вода по норме (${esc(info.norm)} м³ × ${info.residents || 1} жильца), месяцев</label><input id="norm" class="must" inputmode="numeric" value="0">` : ''}
     ${info.water_mode && /напрямую/.test(info.water_mode) ? '<p class="muted">Воду платит напрямую в Apa Canal.</p>' : ''}
     <label>Сколько месяцев взносов оплачивает</label><input id="months" inputmode="numeric" value="${unpaid}">
@@ -485,7 +485,7 @@ const TILES = [
   { t: 'Карточка квартиры', d: 'оплаты, вода, долги, квитанция', c: '#1a56b8', i: '🏠', h: 'list' },
   { t: 'Оплаты и касса', d: 'все оплаты за день или период, счётчик купюр, закрытие кассы, сторно', c: '#1f7a4d', i: '💵', h: 'cash' },
   { t: 'Изменения тарифов', d: 'цены по периодам', c: '#6f42c1', i: '🏷️', h: 'tariffs' },
-  { t: 'Показания счётчиков воды', d: 'внести до оплаты', c: '#0891b2', i: '💧', h: '' },
+  { t: 'Показания счётчиков воды', d: 'внести до оплаты', c: '#0891b2', i: '💧', h: 'readings' },
   { t: 'Дополнительные сборы', d: 'разовый сбор со всех квартир', c: '#be185d', i: '✉️', h: '' },
   { t: 'Создание архива за месяц', d: 'квитанции всех квартир — печать и PDF', c: '#475569', i: '🖨️', h: '' },
   { t: 'Баланс / Бухгалтерия', d: 'приход и расход ассоциации', c: '#d9a400', i: '⚖️', h: '' },
@@ -494,6 +494,110 @@ function showHome() {
   app.innerHTML = `<div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
       <span class="ti" style="background:${x.c}">${x.i}</span><span class="tt2"><b>${x.t}</b><span>${x.d}</span>
       <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div>`;
+}
+
+// ---------- показания счётчиков до оплаты ----------
+async function showReadings(apt) {
+  apt = apt || '';
+  const owner = ME && ME.role === 'owner';
+  const canWrite = ME && ['owner', 'cashier'].includes(ME.role);
+  app.innerHTML = `<div class="box pay"><h2 style="margin-top:0">💧 Показания счётчиков до оплаты</h2>
+      <p class="muted">Жилец сообщил показание заранее — запишите его здесь. При оплате оно само подставится в окно оплаты.</p>
+      <label>Номер квартиры</label><input id="r_apt" class="must" value="${esc(apt)}" style="width:140px" autocomplete="off">
+      <div id="r_form"></div></div>
+    <div class="box"><h3 style="margin-top:0">Ожидают оплаты <span id="r_cnt" class="muted"></span></h3>
+      <input id="r_q" placeholder="Поиск: кв. или фамилия" style="width:100%;font-size:17px;padding:8px;margin-bottom:8px"><div id="r_pend">Загружаю…</div></div>
+    <div class="box"><h3 style="margin-top:0">Недавно учтены в оплате</h3><div id="r_used"></div></div>`;
+  let LISTR = null;
+  const drawPend = () => {
+    const q = $('#r_q').value.trim().toLowerCase();
+    const rows = LISTR.pending.filter(x => !q || String(x.apt).toLowerCase() === q || (x.name || '').toLowerCase().includes(q) || String(x.apt).toLowerCase().startsWith(q));
+    $('#r_cnt').textContent = '(' + LISTR.pending.length + ')';
+    $('#r_pend').innerHTML = rows.length ? '<table><tr><th>Кв.</th><th>Счётчик</th><th class="r">Показание</th><th class="r">Расход</th><th>Дата</th><th></th></tr>' + rows.map(x => `<tr>
+        <td><a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a><br><span class="muted">${esc(x.name || '')}</span></td>
+        <td>${x.nmeters > 1 ? esc(x.label) : ''}${x.comment ? '<br><span class="muted">' + esc(x.comment) + '</span>' : ''}</td>
+        <td class="r"><b>${x.value}</b><br><span class="muted">было ${x.last ?? '—'}</span></td>
+        <td class="r">${x.last != null ? '<b>' + Math.round((x.value - x.last) * 1000) / 1000 + '</b> м³' : ''}</td>
+        <td>${dmy(x.read_on)}<br><span class="muted">${esc(x.at)}</span></td>
+        <td>${canWrite ? `<button class="rdel" data-id="${x.id}" style="font-size:15px;padding:6px 10px;border-radius:8px;border:1px solid #b42318;color:#b42318;background:#fff">Удалить</button>` : ''}</td></tr>
+        <tr id="rd${x.id}" style="display:none"><td colspan="6"><input placeholder="Почему удаляете (обязательно)" style="width:100%;font-size:17px;padding:8px">
+        <p><button class="big" style="background:#b42318">Удалить показание ${x.value}</button> <span class="err"></span></p></td></tr>`).join('') + '</table>'
+      : '<p class="muted">' + (q ? 'Ничего не найдено.' : 'Нет показаний, ожидающих оплаты.') + '</p>';
+    document.querySelectorAll('button.rdel').forEach(b => b.onclick = () => { const r = $('#rd' + b.dataset.id); r.style.display = r.style.display ? '' : 'none'; });
+    rows.forEach(x => {
+      const tr = $('#rd' + x.id); if (!tr) return;
+      const btn = tr.querySelector('button'), inp = tr.querySelector('input'), err = tr.querySelector('.err');
+      btn.onclick = async () => {
+        if (!inp.value.trim()) return err.textContent = 'Укажите причину';
+        btn.disabled = true;
+        const { error: e } = await sb.rpc('aplp_reading_delete', { p_id: x.id, p_reason: inp.value.trim() });
+        if (e) { btn.disabled = false; return err.textContent = e.message; }
+        loadLists(); if ($('#r_apt').value.trim()) loadApt();
+      };
+    });
+  };
+  const loadLists = async () => {
+    const { data, error } = await sb.rpc('aplp_readings');
+    if (error) return $('#r_pend').innerHTML = `<span class="err">${esc(error.message)}</span>`;
+    LISTR = data; drawPend();
+    $('#r_used').innerHTML = data.used.length ? '<table><tr><th>Кв.</th><th>Счётчик</th><th class="r">Показание</th><th>Дата показания</th><th>Оплата</th></tr>' + data.used.map(x => `<tr>
+        <td><a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a></td><td>${esc(x.label)}</td><td class="r"><b>${x.value}</b></td>
+        <td>${dmy(x.read_on)}</td><td>${esc(x.paid_on)}</td></tr>`).join('') + '</table>' : '<p class="muted">Пока нет.</p>';
+  };
+  $('#r_q').oninput = () => LISTR && drawPend();
+  const loadApt = async () => {
+    const a = $('#r_apt').value.trim();
+    if (!a) return $('#r_form').innerHTML = '';
+    $('#r_form').innerHTML = '<p class="muted">Загружаю…</p>';
+    const { data: d, error } = await sb.rpc('aplp_apt_meters', { p_apt: a });
+    if (error) return $('#r_form').innerHTML = `<p class="err">${esc(error.message)}</p>`;
+    if (!d) return $('#r_form').innerHTML = `<p class="err">Квартиры ${esc(a)} нет.</p>`;
+    const mode = d.water_mode || '';
+    let h = `<p style="font-size:19px"><b>Кв. ${esc(d.apt)}</b> ${esc(d.name || '')} · <span class="muted">${esc(mode || 'учёт воды не указан')}</span></p>`;
+    if (!d.meters.length) h += '<p>У квартиры нет счётчика' + (/напрямую/.test(mode) ? ' — воду платит напрямую в Apa Canal.' : /Нет счётчика/.test(mode) ? ' — вода считается по норме.' : '.') + '</p>';
+    else if (canWrite) {
+      h += d.meters.map(m => `<label>${esc(m.label)}: прошлое <b>${m.last ?? '—'}</b>${m.month ? ' (' + m.month + ')' : ''}${m.pending ? ` · уже передано <b>${m.pending.value}</b> на ${dmy(m.pending.read_on)}` : ''}</label>
+        <input class="rnew must" data-id="${m.id}" data-last="${m.pending ? m.pending.value : (m.last ?? '')}" data-base="${m.last ?? ''}" inputmode="decimal" placeholder="новое показание, м³" style="width:220px">
+        <span class="rm3 muted" style="margin-left:8px"></span>`).join('');
+      h += `<label>Дата показания</label><input id="r_date" type="date" value="${isoOf(new Date())}" max="${isoOf(new Date())}" style="width:200px">
+        <label>Комментарий (необязательно)</label><input id="r_com" style="width:100%">
+        <p><button class="big green" id="r_save">Записать показание</button> <span class="err" id="r_err"></span></p><div id="r_ok"></div>`;
+    }
+    if (owner) h += `<details style="margin-top:12px"><summary style="font-size:17px;cursor:pointer">＋ Завести новый счётчик</summary>
+        <label>Название (например: Кухня, Ванная)</label><input id="m_label" style="width:260px">
+        <label>Начальное показание, м³</label><input id="m_val" inputmode="decimal" style="width:220px">
+        <label>Комментарий (необязательно)</label><input id="m_com" style="width:100%">
+        <p><button class="big" id="m_add">Завести счётчик</button> <span class="err" id="m_err"></span></p></details>`;
+    $('#r_form').innerHTML = h;
+    document.querySelectorAll('.rnew').forEach(i => i.oninput = () => {
+      const s = i.nextElementSibling;
+      if (i.value === '' || i.dataset.base === '') return s.textContent = '';
+      const v = num(i.value), b = num(i.dataset.base);
+      s.innerHTML = v < num(i.dataset.last) ? '<span class="err">меньше прошлого</span>' : 'расход с прошлой оплаты: <b>' + Math.round((v - b) * 1000) / 1000 + '</b> м³';
+    });
+    if ($('#r_save')) $('#r_save').onclick = async () => {
+      const ins = [...document.querySelectorAll('.rnew')].filter(i => i.value.trim() !== '');
+      $('#r_err').textContent = '';
+      if (!ins.length) return $('#r_err').textContent = 'Введите показание';
+      $('#r_save').disabled = true;
+      for (const i of ins) {
+        const { error: e } = await sb.rpc('aplp_reading_add', { p_meter_id: +i.dataset.id, p_value: num(i.value), p_date: $('#r_date').value, p_comment: $('#r_com').value });
+        if (e) { $('#r_save').disabled = false; return $('#r_err').textContent = e.message; }
+      }
+      await loadApt(); loadLists();
+      $('#r_ok').innerHTML = '<p style="color:#1f7a4d"><b>✓ Показание записано. Оно подставится при оплате.</b></p>';
+    };
+    if ($('#m_add')) $('#m_add').onclick = async () => {
+      $('#m_err').textContent = '';
+      if ($('#m_val').value.trim() === '') return $('#m_err').textContent = 'Укажите начальное показание';
+      const { error: e } = await sb.rpc('aplp_meter_add', { p_apt: d.apt, p_label: $('#m_label').value, p_value: num($('#m_val').value), p_comment: $('#m_com').value });
+      if (e) return $('#m_err').textContent = e.message;
+      loadApt();
+    };
+  };
+  $('#r_apt').onchange = () => { history.replaceState(null, '', '#readings=' + encodeURIComponent($('#r_apt').value.trim())); loadApt(); };
+  $('#r_apt').onkeydown = e => { if (e.key === 'Enter') $('#r_apt').onchange(); };
+  loadLists(); if (apt) loadApt();
 }
 
 // ---------- тарифы ----------
@@ -582,6 +686,7 @@ async function showTariffs() {
 async function route() {
   const p = new URLSearchParams(location.hash.slice(1));
   if (p.has('tariffs')) return showTariffs();
+  if (p.has('readings')) return showReadings(p.get('readings'));
   if (p.has('cash')) return showCash(p.get('cash'), p.get('to'), p.get('apt'));
   if (p.has('journal')) return showCash(p.get('journal'), p.get('to'), p.get('apt'));
   if (p.has('list')) return showList();
