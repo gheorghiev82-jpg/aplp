@@ -517,7 +517,7 @@ const TILES = [
   { t: 'Оплаты и касса', d: 'все оплаты за день или период, счётчик купюр, закрытие кассы, сторно', c: '#1f7a4d', i: '💵', h: 'cash' },
   { t: 'Изменения тарифов', d: 'цены по периодам', c: '#6f42c1', i: '🏷️', h: 'tariffs' },
   { t: 'Показания счётчиков воды', d: 'внести до оплаты', c: '#0891b2', i: '💧', h: 'readings' },
-  { t: 'Дополнительные сборы', d: 'разовый сбор со всех квартир', c: '#be185d', i: '✉️', h: '' },
+  { t: 'Дополнительные сборы', d: 'разовый сбор со всех квартир', c: '#be185d', i: '✉️', h: 'extra' },
   { t: 'Создание архива за месяц', d: 'квитанции всех квартир — печать и PDF', c: '#475569', i: '🖨️', h: '' },
   { t: 'Баланс / Бухгалтерия', d: 'приход и расход ассоциации', c: '#d9a400', i: '⚖️', h: '' },
   { t: 'Сбор отчётов', d: 'должники, плательщики, авансы, вода', c: '#7b8794', i: '📊', h: 'reports' }];
@@ -525,6 +525,66 @@ function showHome() {
   app.innerHTML = `<div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
       <span class="ti" style="background:${x.c}">${x.i}</span><span class="tt2"><b>${x.t}</b><span>${x.d}</span>
       <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div>`;
+}
+
+// ---------- дополнительные сборы ----------
+async function showExtra() {
+  const owner = ME && ME.role === 'owner';
+  app.innerHTML = `<div class="box pay"><h2 style="margin-top:0">✉️ Дополнительные сборы</h2>
+      <p class="muted">Разовый сбор с квартир (например, почтовые ящики, ремонт крыши). Сумма сразу записывается каждой квартире в долг отдельной строкой
+        на двух языках и входит в «К оплате». Оплаты и прошлые месяцы не меняются.</p>
+      ${owner ? `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
+        <label class="muted">Сумма на одну квартиру, лей<br><input id="x_amt" class="must" inputmode="decimal" style="width:150px"></label>
+        <label class="muted" style="flex:1;min-width:220px">За что (по-русски)<br><input id="x_t" class="must" placeholder="Почтовые ящики" style="width:100%"></label>
+        <label class="muted" style="flex:1;min-width:220px">По-румынски (для квитанции)<br><input id="x_ro" class="must" placeholder="Cutii poștale" style="width:100%"></label></div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;margin-top:8px">
+        <label class="muted">Кому начислить<br><select id="x_sc" style="font-size:17px;padding:8px">
+          <option value="all">Всем квартирам</option><option value="14/1">Только дом 14/1</option><option value="14/2">Только дом 14/2</option><option value="list">Только выбранным квартирам</option></select></label>
+        <label class="muted" id="x_onl" style="display:none">Каким квартирам<br><input id="x_only" placeholder="например: 78, 45" style="width:200px"></label>
+        <label class="muted">Не начислять квартирам (необязательно)<br><input id="x_ex" placeholder="например: 12, 45" style="width:200px"></label>
+        <label class="muted" style="flex:1;min-width:200px">Комментарий (необязательно)<br><input id="x_com" style="width:100%"></label></div>
+      <p><button class="big" id="x_check">Проверить</button> <span class="err" id="x_err"></span></p><div id="x_prev"></div>` : '<p class="muted">Проводить сборы может только председатель.</p>'}</div>
+    <div class="box"><h3 style="margin-top:0">Проведённые сборы</h3><div id="x_list">Загружаю…</div></div>`;
+  const load = async () => {
+    const { data, error } = await sb.rpc('aplp_extra_list');
+    if (error) return $('#x_list').innerHTML = `<p class="err">${esc(error.message)}</p>`;
+    $('#x_list').innerHTML = data.length ? '<table><tr><th>Когда</th><th>За что</th><th class="r">На квартиру</th><th class="r">Квартир</th><th class="r">Всего</th><th></th></tr>' + data.map(x => `<tr${x.cancelled ? ' style="background:#fff4f4"' : ''}>
+        <td>${esc(x.at)}</td><td><b>${esc(x.title)}</b> / ${esc(x.title_ro)}<br><span class="muted">${esc(x.scope)}${x.comment ? ' · ' + esc(x.comment) : ''}</span>
+        ${x.cancelled ? `<br><b style="color:#b42318">отменён: ${esc(x.cancel_reason)}</b>` : `<br><span class="muted">уже без долга: ${x.paid} из ${x.count} кв.</span>`}</td>
+        <td class="r">${lei(x.amount)}</td><td class="r">${x.count}</td><td class="r"><b>${lei(x.total)}</b></td>
+        <td>${owner && !x.cancelled ? `<button class="xdel" data-id="${x.id}" style="color:#b42318;background:#fff;border:1px solid #b42318;border-radius:8px;padding:6px 10px">✕ отменить</button>` : ''}</td></tr>
+        <tr id="xd${x.id}" style="display:none"><td colspan="6"><input placeholder="Причина отмены (обязательно)" style="width:100%;font-size:17px;padding:8px">
+          <p><button class="big" style="background:#b42318">Отменить сбор у всех ${x.count} кв.</button> <span class="err"></span></p></td></tr>`).join('') + '</table>'
+      : '<p class="muted">Сборов ещё не было.</p>';
+    document.querySelectorAll('.xdel').forEach(b => b.onclick = () => { const r = $('#xd' + b.dataset.id); r.style.display = r.style.display ? '' : 'none'; });
+    data.forEach(x => { const r = $('#xd' + x.id); if (!r) return;
+      const btn = r.querySelector('button'), inp = r.querySelector('input'), err = r.querySelector('.err');
+      btn.onclick = async () => { if (!inp.value.trim()) return err.textContent = 'Укажите причину'; btn.disabled = true;
+        const { error: e } = await sb.rpc('aplp_extra_cancel', { p_id: x.id, p_reason: inp.value.trim() });
+        if (e) { btn.disabled = false; return err.textContent = e.message; } LIST = null; load(); }; });
+  };
+  load();
+  if (!owner) return;
+  $('#x_sc').onchange = () => { $('#x_onl').style.display = $('#x_sc').value === 'list' ? '' : 'none'; $('#x_prev').innerHTML = ''; };
+  document.querySelectorAll('.pay input').forEach(i => i.oninput = () => { $('#x_prev').innerHTML = ''; });
+  const P = () => ({ amount: num($('#x_amt').value), title: $('#x_t').value, title_ro: $('#x_ro').value, scope: $('#x_sc').value,
+    only: $('#x_only').value, exclude: $('#x_ex').value, comment: $('#x_com').value });
+  $('#x_check').onclick = async () => {
+    $('#x_err').textContent = '';
+    const { data: r, error } = await sb.rpc('aplp_extra_add', { p: P(), p_apply: false });
+    if (error) return $('#x_err').textContent = error.message;
+    $('#x_prev').innerHTML = `<div style="border:2px solid #b26a00;border-radius:10px;padding:10px 14px;background:#fffaf0">
+      <p style="font-size:19px"><b>${esc($('#x_t').value)} / ${esc($('#x_ro').value)}</b>: по <b>${lei(r.amount)} лей</b> — ${esc(r.scope)}</p>
+      <p>Квартир: <b>${r.count}</b>, всего <b>${lei(r.total)} лей</b>.</p>
+      <details><summary>Список квартир</summary><p class="muted">${r.apts.map(esc).join(', ')}</p></details>
+      <p><button class="big green" id="x_go">Да, провести</button></p></div>`;
+    $('#x_go').onclick = async () => {
+      $('#x_go').disabled = true;
+      const { error: e } = await sb.rpc('aplp_extra_add', { p: P(), p_apply: true });
+      if (e) { $('#x_go').disabled = false; return $('#x_err').textContent = e.message; }
+      LIST = null; showExtra();
+    };
+  };
 }
 
 // ---------- отчёты ----------
@@ -1029,6 +1089,7 @@ async function showTariffs() {
 async function route() {
   const p = new URLSearchParams(location.hash.slice(1));
   if (p.has('tariffs')) return showTariffs();
+  if (p.has('extra')) return showExtra();
   if (p.has('reports')) return showReports(p.get('reports'), p.get('arg'));
   if (p.has('readings')) return showReadings(p.get('readings'));
   if (p.has('cash')) return showCash(p.get('cash'), p.get('to'), p.get('apt'));
