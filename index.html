@@ -34,6 +34,29 @@
   tr.grp td { background:#f6f8fb; font-weight:bold; cursor:pointer; }
   tr.tot td { font-weight:bold; border-top:2px solid var(--ink); }
   .muted { color:var(--muted); font-size:15px; }
+  .csect { background:#fff; border:1px solid var(--b); border-radius:12px; padding:12px 14px; margin:10px 0; }
+  .csect h3 { margin:0 0 10px; }
+  .cgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(190px, 1fr)); gap:10px; }
+  .ctile { position:relative; border:1px solid var(--b); border-radius:10px; padding:10px 12px; background:#fafbfd; min-height:90px; }
+  .ctile.wide { grid-column:span 2; border:2px solid #1f8a70; background:#f3fbf8; }
+  .ctile.warn { border:2px solid #f28c28; }
+  .ctile.bad { background:#fde7e7; border-color:#e53935; }
+  .ctile .ck { font-weight:bold; font-size:15px; margin-bottom:4px; padding-right:22px; }
+  .ctile .cv { font-size:21px; font-weight:bold; }
+  .ctile .cs { font-size:14px; color:var(--muted); margin-top:4px; }
+  .ctile .cedit { position:absolute; top:6px; right:6px; border:none; background:none; font-size:16px; cursor:pointer; color:#1a56b8; }
+  .ctile .pick { color:#e8740c; text-transform:uppercase; font-size:18px; }
+  .ctile .conc { font-size:13px; background:#fff1c2; border:1px solid #e0b100; border-radius:10px; padding:1px 8px; font-weight:normal; }
+  .ctile .cform label { display:block; font-size:14px; color:var(--muted); margin:4px 0; }
+  .ctile .cform input:not([type=checkbox]):not([type=radio]) { width:100%; font-size:16px; padding:6px; }
+  .ctile .cform label.chk { color:var(--ink); font-size:15px; }
+  .cbtns { margin-top:8px; display:flex; gap:6px; flex-wrap:wrap; }
+  .cbtn { font-size:14px; padding:5px 10px; border-radius:8px; border:1px solid var(--b); background:#eef1f6; color:var(--ink); text-decoration:none; cursor:pointer; }
+  .cbtn.ok { background:#1f7a4d; color:#fff; border-color:#1f7a4d; }
+  .nitem { margin:4px 0; font-size:15px; } .ndate { font-weight:bold; color:#1f8a70; }
+  .narc { font-size:13px; color:var(--muted); margin-left:6px; }
+  .nsave { margin-top:6px; font-size:15px; padding:7px 14px; border-radius:8px; border:none; background:#1f8a70; color:#fff; cursor:pointer; }
+  .green { color:#1f7a4d; font-weight:bold; }
   .info { background:#fff8d6; border:1px solid #f0c419; border-radius:10px; padding:10px 12px; margin-top:10px; }
   .err { color:var(--red); }
   .people div { margin:4px 0; }
@@ -176,21 +199,23 @@ async function showCard(apt, tab) {
   app.innerHTML = `
     <div class="box">
       <a href="#list" class="backbtn noprint">← К списку квартир</a>
-      <h2 style="margin:8px 0 4px">Квартира ${esc(c.apt)}${c.merged ? ` <span class="muted">(объединена с кв. ${esc(c.merged)})</span>` : ''}</h2>
+      <h2 style="margin:8px 0 4px">Квартира ${esc(c.apt)}${c.merged ? ` <span class="muted">(объединена с кв. ${esc(c.merged)})</span>` : ''} <span class="muted" style="font-size:16px;font-weight:normal">ул. Индепенденций, дом ${bld(c.apt)}</span></h2>
       ${gr ? `<span class="grade" style="color:${gr.c};background:${gr.bg};border-color:${gr.bd}">${gr.t}</span>` : '<span class="grade" style="color:#5b6577;border-color:#c9ced6">Нет данных об оплате</span>'}
       <div style="margin-top:12px" class="big-sum">${Math.abs(c.balance) < 1 ? 'Долга нет' : c.balance < 0 ? `<span class="debt">Долг ${lei(-c.balance)} лей</span>` : `<span class="adv">Аванс ${lei(c.balance)} лей</span>`}</div>
       <div class="muted">Оплачено по: ${ym(c.paid_through)}${c.unpaid_months ? ` · не оплачено месяцев: ${c.unpaid_months}` : ''}</div>
       ${c.info ? `<div class="info">${esc(c.info)}</div>` : ''}
       ${ME && ['owner','cashier'].includes(ME.role) ? `<p class="noprint"><button class="big green" id="paybtn">Принять оплату</button></p>` : ''}
     </div>
+    <div id="ctiles" class="noprint"></div>
     <div class="tabs">
-      <button data-t="debt" class="${tab !== 'people' && tab !== 'hist' ? 'on' : ''}">Расшифровка долга</button>
-      <button data-t="people" class="${tab === 'people' ? 'on' : ''}">Квартира и жильцы</button>
+      <button data-t="debt" class="${tab !== 'hist' ? 'on' : ''}">Расшифровка долга</button>
       ${canHist ? `<button data-t="hist" class="${tab === 'hist' ? 'on' : ''}">История</button>` : ''}
     </div>
     <div class="box" id="tabbody"></div>`;
   const pb = $('#paybtn'); if (pb) pb.onclick = () => { location.hash = 'apt=' + encodeURIComponent(apt) + '&tab=pay'; };
   if (tab === 'pay') return showPay(c);
+  cardTiles(c, $('#ctiles'));
+  if (tab === 'people') tab = 'debt';
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { location.hash = 'apt=' + encodeURIComponent(apt) + '&tab=' + b.dataset.t; });
   const body = $('#tabbody');
   if (tab === 'people') {
@@ -494,6 +519,129 @@ function showHome() {
   app.innerHTML = `<div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
       <span class="ti" style="background:${x.c}">${x.i}</span><span class="tt2"><b>${x.t}</b><span>${x.d}</span>
       <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div>`;
+}
+
+// ---------- карточка: плитки как в старой программе ----------
+const LIVE = { owner: 'Проживает собственник', tenant: 'Проживает съёмщик', relative: 'Проживает родственник', none: 'Никто не проживает' };
+const EXL = { area: 'Метраж', hoz: 'Хоз. расходы', salub: 'Мусор (Auto salubritate)', repair: 'Pentru reparație', water: 'Вода (сам платит в Apa Canal)' };
+const WMODES = ['Есть счётчик', 'Нет счётчика — 4 м³ на жильца в месяц', 'Платит напрямую в Apa Canal'];
+const ymText = n => { const y = Math.floor(n / 12), m = n % 12; return [y ? y + ' ' + (y === 1 ? 'год' : y < 5 ? 'года' : 'лет') : '', m ? m + ' мес.' : ''].filter(String).join(' ') || '0 мес.'; };
+async function cardTiles(c, box) {
+  const { data: d, error } = await sb.rpc('aplp_card_more', { p_apt: c.apt });
+  if (error) return box.innerHTML = `<div class="box err">${esc(error.message)}</div>`;
+  const owner = ME && ME.role === 'owner';
+  const canNote = ME && ['owner', 'cashier'].includes(ME.role);
+  const F = d.flags || {}, P = d.people || [];
+  const pp = k => P.find(x => x.kind === k) || {};
+  const own = pp('owner'), tr = pp('trustee'), ten = pp('tenant'), rel = pp('relative');
+  const ex = (F.exempt || '').split(',').filter(String);
+  const conc = F.concierge === 'да';
+  const tile = (k, title, v, sub, extra) => `<div class="ctile${extra || ''}" data-k="${k}">${owner && k ? '<button class="cedit" title="Изменить">✎</button>' : ''}<div class="ck">${title}</div><div class="cv">${v}</div>${sub ? `<div class="cs">${sub}</div>` : ''}</div>`;
+  const liveV = F.live === 'owner' ? esc(own.name || 'Собственник') : F.live === 'tenant' ? esc(ten.name || '—') : F.live === 'relative' ? esc(rel.name || '—') : F.live === 'none' ? 'Никто не проживает' : '<span class="pick">Выберите проживающего</span>';
+  const liveS = F.live === 'tenant' ? 'Съёмщик · ' + esc(ten.phone || 'телефон не указан') : F.live === 'relative' ? 'Родственник · ' + esc(rel.phone || 'телефон не указан') : F.live === 'owner' ? 'Собственник' : F.live ? '' : 'нажмите ✎';
+  // метрология
+  let mv = '—', ms = 'впишите дату поверки ✎', bad = false;
+  const mm = String(F.metro_date || '').match(/^(..)[.](..)[.](....)$/);
+  if (mm) {
+    const due = new Date(+mm[3] + 5, +mm[2] - 1, +mm[1]), now = new Date();
+    const full = (a, b) => (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth()) - (b.getDate() < a.getDate() ? 1 : 0);
+    const dueT = dmy(isoOf(due));
+    if (due > now) { mv = ymText(Math.max(0, full(now, due))); ms = 'до поверки (до ' + dueT + ') · поверен ' + esc(F.metro_date); }
+    else { bad = true; mv = 'Просрочено на ' + ymText(Math.max(0, full(due, now))); ms = 'срок поверки был ' + dueT; }
+  }
+  const lp = d.last_pay;
+  const lpMonths = lp && lp.from && lp.to ? (+lp.to.slice(0, 4) * 12 + +lp.to.slice(5, 7)) - (+lp.from.slice(0, 4) * 12 + +lp.from.slice(5, 7)) + 1 : 0;
+  const wm = F.water_mode || '—';
+  const meters = d.meters || [];
+  const pr = d.parts || {}, rt = d.rates || {};
+  const sp = pr.special || [];
+  const feeRows = [
+    ['Метраж', `${c.area ?? '—'} м² × ${lei(rt.area || 0)}`, pr.area, ex.includes('area') || conc ? 'не платит' + (conc ? ' (консильер)' : '') : sp.includes('area') ? 'особая сумма' : ''],
+    ['Ремонт (Pentru reparație)', 'с квартиры', pr.repair, ex.includes('repair') ? 'не платит' : sp.includes('repair') ? 'особая сумма' : ''],
+    ['Вывоз мусора (Auto salubritate)', `${c.residents ?? 0} чел. × ${lei(rt.garbage || 0)}`, pr.garbage, ex.includes('salub') ? 'не платит' : sp.includes('garbage') ? 'особая сумма' : ''],
+    ['Хоз. расходы', 'с квартиры', pr.hoz, ex.includes('hoz') || conc ? 'не платит' + (conc ? ' (консильер)' : '') : sp.includes('hoz') ? 'особая сумма' : '']];
+  const notes = d.notes || [], act = notes.filter(n => !n.archived), arch = notes.filter(n => n.archived);
+  const noteItem = n => `<div class="nitem"><span class="ndate">${dmy(n.date)}</span> ${esc(n.text)}${canNote ? ` <a href="javascript:void 0" class="narc" data-id="${n.id}" data-a="${n.archived ? 'restore' : 'archive'}">${n.archived ? 'вернуть' : 'убрать в архив'}</a>` : ''}</div>`;
+  box.innerHTML = `<section class="csect"><h3>🏠 Квартира и жильцы</h3><div class="cgrid">
+      ${tile('owner', 'Собственник', esc(own.name || '—') + (conc ? ' <span class="conc">🛎 Консильер</span>' : ''),
+        [esc(own.phone || ''), tr.name ? '🤝 Доверенное лицо: <b>' + esc(tr.name) + '</b>' + (tr.phone ? ' · ' + esc(tr.phone) : '') : '', own.note ? '💬 ' + esc(own.note) : ''].filter(String).join('<br>'))}
+      ${tile('live', 'Кто проживает', liveV, liveS, F.live ? '' : ' warn')}
+      ${tile('residents', 'Жильцов', (c.residents ?? '—') + ' чел.')}
+      ${tile('area', 'Метраж', String(c.area ?? '—').replace('.', ',') + ' м²')}
+      ${tile('exempt', 'Не платит за', ex.length || conc ? [...new Set([...(conc ? ['area', 'hoz'] : []), ...ex])].map(k => esc(EXL[k] || k)).join('<br>') : '<span class="green">Платит за все услуги</span>', conc ? 'консильер: метраж и хоз. расходы' : '')}
+      <div class="ctile wide"><div class="ck">📝 Заметки</div>
+        ${act.length ? noteItem(act[0]) + (act.length > 1 ? `<details><summary>История заметок (${act.length - 1})</summary>${act.slice(1).map(noteItem).join('')}</details>` : '') : '<div class="muted">Заметок нет</div>'}
+        ${arch.length ? `<details><summary>Архив заметок (${arch.length})</summary>${arch.map(noteItem).join('')}</details>` : ''}
+        ${canNote ? '<textarea id="n_new" rows="2" placeholder="Новая заметка — сохранится с сегодняшней датой" style="width:100%;font-size:16px;margin-top:8px"></textarea><button class="nsave" id="n_save">💾 Сохранить заметку</button> <span class="err" id="n_err"></span>' : ''}
+      </div></div></section>
+    <section class="csect"><h3>💰 Состояние счёта</h3><div class="cgrid">
+      ${tile('balance', 'Остаток сейчас (аванс + / долг −)', `<span class="${c.balance < -40 ? 'debt' : c.balance > 40 ? 'adv' : ''}">${c.balance > 0.4 ? '+' : c.balance < -0.4 ? '−' : ''}${lei(Math.abs(c.balance))}</span>`, owner ? '✎ поправка остатка с причиной' : '')}
+      <div class="ctile"><div class="ck">Последняя оплата${lp ? ' · ' + dmy(lp.date) : ''}</div><div class="cv">${lp ? lei(lp.amount) + ' лей' + (lpMonths ? ` <span style="font-size:16px;font-weight:normal">за ${lpMonths} мес.</span>` : '') : '—'}</div>
+        <div class="cs">${lp && lp.from ? 'с ' + ym(lp.from.slice(0, 7)).toLowerCase() + ' — по ' + ym(lp.to.slice(0, 7)).toLowerCase() : lp ? esc(lp.why || '') : 'оплат нет'}</div>
+        <div class="cbtns"><a class="cbtn" href="#apt=${encodeURIComponent(c.apt)}&tab=debt">История платежей</a>${lp ? `<button class="cbtn" id="c_reprint">🖨 Квитанция</button>` : ''}</div></div>
+      ${`<div class="ctile" data-k="water">${owner ? '<button class="cedit">✎</button>' : ''}<div class="ck">Вода</div>
+        <div class="cv">${meters.length ? meters.map(m => (meters.length > 1 ? `<span style="font-size:14px;font-weight:normal">${esc(m.label)}:</span> ` : '') + String(m.last ?? '—').replace('.', ',') + ' м³').join('<br>') : '—'}</div>
+        <div class="cs">${esc(wm)}${F.water_norm && /Нет/.test(wm) ? ` · ${F.water_norm} м³ × ${c.residents || 1} чел. в месяц` : ''}</div>
+        <div class="cbtns"><a class="cbtn" href="#readings=${encodeURIComponent(c.apt)}">История показаний</a>${owner ? `<a class="cbtn" href="#readings=${encodeURIComponent(c.apt)}">＋ Добавить счётчик</a>` : ''}</div></div>`}
+      ${tile('seal', 'Пломба и Метрология', mv, `Пломба: <b>${esc(F.seal || '—')}</b><br>${ms}`, bad ? ' bad' : '')}
+    </div></section>
+    <section class="csect"><h3>≡ Взнос в месяц — из чего состоит</h3><table style="max-width:700px">
+      ${feeRows.map(r => `<tr><td>${r[0]}</td><td class="muted">${r[1]}${r[3] ? ' · <b style="color:#b26a00">' + r[3] + '</b>' : ''}</td><td class="r">${lei(r[2] || 0)} лей</td></tr>`).join('')}
+      <tr class="tot"><td><b>Итого взнос в месяц</b></td><td></td><td class="r"><b>${lei(d.fee ?? ((pr.area || 0) + (pr.repair || 0) + (pr.garbage || 0) + (pr.hoz || 0)))} лей</b></td></tr></table></section>`;
+  // заметки
+  const reload = () => showCard(c.apt, 'debt');
+  if ($('#n_save')) $('#n_save').onclick = async () => {
+    const t = $('#n_new').value.trim(); if (!t) return $('#n_err').textContent = 'Напишите заметку';
+    const { error: e } = await sb.rpc('aplp_note', { p_apt: c.apt, p_action: 'add', p_text: t, p_id: null });
+    if (e) return $('#n_err').textContent = e.message; reload();
+  };
+  box.querySelectorAll('.narc').forEach(a => a.onclick = async () => {
+    const { error: e } = await sb.rpc('aplp_note', { p_apt: c.apt, p_action: a.dataset.a, p_text: null, p_id: +a.dataset.id });
+    if (e) return alert(e.message); reload();
+  });
+  // печать квитанции по последней оплате
+  if ($('#c_reprint')) $('#c_reprint').onclick = async () => {
+    const [{ data: r, error: e1 }, { data: info, error: e2 }] = await Promise.all([sb.rpc('aplp_receipt_data', { p_payment: lp.id }), sb.rpc('aplp_pay_info', { p_apt: c.apt })]);
+    if (e1 || e2) return alert((e1 || e2).message);
+    const before = Object.assign({}, c, { balance: r.balance - r.amount + r.water });
+    showReceipt(before, r, { ahead: 0, months: r.months, fee: info.fee, info, readings: r.readings });
+  };
+  // правка плиток
+  const form = (k, html, save) => {
+    const el = box.querySelector(`[data-k="${k}"]`);
+    el.innerHTML = `<div class="ck">${el.querySelector('.ck').innerHTML}</div><div class="cform">${html}</div>
+      <div class="cbtns"><button class="cbtn ok">Сохранить</button><button class="cbtn no">Отмена</button></div><div class="err cerr"></div>`;
+    el.querySelector('.no').onclick = reload;
+    el.querySelector('.ok').onclick = async () => {
+      el.querySelector('.ok').disabled = true;
+      const msg = await save(el);
+      if (msg) { el.querySelector('.ok').disabled = false; el.querySelector('.cerr').textContent = msg; return; }
+      LIST = null; reload();
+    };
+  };
+  const inp = (id, label, val, attrs) => `<label>${label}<input id="${id}" value="${esc(val ?? '')}" ${attrs || ''}></label>`;
+  const edit = async (what, p) => { const { error: e } = await sb.rpc('aplp_apt_edit', { p_apt: c.apt, p_what: what, p }); return e ? e.message : null; };
+  const EDITS = {
+    owner: () => form('owner', inp('e_n', 'Ф.И.О. собственника', own.name) + inp('e_p', 'Телефон', own.phone) + inp('e_t', 'Доверенное лицо (Ф.И.О.)', tr.name) + inp('e_tp', 'Телефон доверенного лица', tr.phone) + inp('e_c', 'Комментарий', own.note) +
+        `<label class="chk"><input type="checkbox" id="e_conc"${conc ? ' checked' : ''}> 🛎 Консильер (не платит за метраж и хоз. расходы)</label>`,
+      () => edit('owner', { name: $('#e_n').value, phone: $('#e_p').value, trust: $('#e_t').value, trust_phone: $('#e_tp').value, note: $('#e_c').value, concierge: $('#e_conc').checked })),
+    live: () => form('live', Object.keys(LIVE).map(k => `<label class="chk"><input type="radio" name="e_live" value="${k}"${F.live === k ? ' checked' : ''}> ${LIVE[k]}</label>`).join('') +
+        '<div id="e_lp">' + inp('e_ln', 'Ф.И.О.', F.live === 'relative' ? rel.name : ten.name) + inp('e_lph', 'Телефон', F.live === 'relative' ? rel.phone : ten.phone) + '</div>' + inp('e_lc', 'Комментарий', (F.live === 'relative' ? rel.note : ten.note)),
+      () => { const m = (box.querySelector('[name=e_live]:checked') || {}).value; if (!m) return 'Выберите, кто проживает';
+        return edit('live', { mode: m, name: $('#e_ln').value, phone: $('#e_lph').value, note: $('#e_lc').value }); }),
+    residents: () => form('residents', inp('e_v', 'Количество жильцов', c.residents, 'inputmode="numeric"') + '<div class="cs">Взнос за мусор пересчитается со следующего неначисленного месяца.</div>', () => edit('residents', { value: num($('#e_v').value) })),
+    area: () => form('area', inp('e_v', 'Метраж, м²', String(c.area ?? '').replace('.', ','), 'inputmode="decimal"') + '<div class="cs">Взнос за метраж пересчитается со следующего неначисленного месяца.</div>', () => edit('area', { value: num($('#e_v').value) })),
+    exempt: () => form('exempt', Object.keys(EXL).map(k => `<label class="chk"><input type="checkbox" class="e_ex" value="${k}"${ex.includes(k) ? ' checked' : ''}> ${EXL[k]}</label>`).join('') + '<div class="cs">Сумма станет 0 со следующего неначисленного месяца.</div>',
+      () => edit('exempt', { keys: [...box.querySelectorAll('.e_ex:checked')].map(i => i.value) })),
+    balance: () => form('balance', `<label class="chk"><input type="radio" name="e_bs" value="1" checked> увеличить долг</label><label class="chk"><input type="radio" name="e_bs" value="-1"> уменьшить долг</label>` +
+        inp('e_ba', 'На сколько, лей', '', 'inputmode="decimal"') + inp('e_br', 'Причина (обязательно, попадёт в расшифровку долга)', ''),
+      async () => { const s = +(box.querySelector('[name=e_bs]:checked').value), v = num($('#e_ba').value);
+        if (!v) return 'Укажите сумму'; const { error: e } = await sb.rpc('aplp_balance_fix', { p_apt: c.apt, p_amount: s * v, p_reason: $('#e_br').value }); return e ? e.message : null; }),
+    water: () => form('water', `<label>Учёт воды<select id="e_wm" style="font-size:16px;padding:6px">${WMODES.map(m => `<option${m === F.water_mode ? ' selected' : ''}>${m}</option>`).join('')}</select></label>` + inp('e_wn', 'Кубов на жильца в месяц (без счётчика)', F.water_norm || '4', 'inputmode="decimal"') + inp('e_ww', 'Пояснение', ''),
+      () => edit('water_mode', { mode: $('#e_wm').value, norm: $('#e_wn').value, why: $('#e_ww').value })),
+    seal: () => form('seal', inp('e_s', 'Номер пломбы', F.seal) + inp('e_md', 'Дата поверки счётчика (дд.мм.гггг)', F.metro_date, 'placeholder="20.03.2026"'),
+      () => edit('seal', { seal: $('#e_s').value, metro_date: $('#e_md').value.trim() })) };
+  box.querySelectorAll('.cedit').forEach(b => b.onclick = () => { const k = b.closest('[data-k]').dataset.k; EDITS[k] && EDITS[k](); });
 }
 
 // ---------- общий счётчик ----------
