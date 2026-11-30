@@ -98,6 +98,12 @@
   .bi.wrap .bro, .bi.wrap .bru { display:block; } .bi.wrap .bsep { display:none; }
   .rcwrap.measure .rc { width:210mm; max-width:none; font-size:13pt; }
   @page { size:A4 portrait; margin:0; }
+  .paper { background:#fff; border:1px solid var(--b); border-radius:8px; padding:14px 16px; }
+  .rhd { width:100%; border-bottom:2px solid #000; margin-bottom:4px; font-size:14px; }
+  .rt { width:100%; border-collapse:collapse; font-size:15px; }
+  .rt th, .rt td { border:1px solid #9aa3ad; padding:4px 6px; } .rt th { background:#f0f2f5; }
+  .rt .c { text-align:center; white-space:nowrap; } .rt .r { text-align:right; white-space:nowrap; }
+  @media print { .paper { border:0; padding:0; } .rt { font-size:11pt; } .rt a { color:#000; text-decoration:none; } }
   @media print { header, .noprint { display:none !important; } body { background:#fff; } main { padding:0; } }
   @media print { .rc { height:148.5mm; max-width:none; width:210mm; border:0; overflow:hidden; font-size:13pt; } .rc + .rc { border-top:1px dashed #666; } main { padding:0; max-width:none; } }
   @media (max-width:600px) { body { font-size:17px; } .big-sum { font-size:26px; } td, th { font-size:15px; } }
@@ -514,11 +520,109 @@ const TILES = [
   { t: 'Дополнительные сборы', d: 'разовый сбор со всех квартир', c: '#be185d', i: '✉️', h: '' },
   { t: 'Создание архива за месяц', d: 'квитанции всех квартир — печать и PDF', c: '#475569', i: '🖨️', h: '' },
   { t: 'Баланс / Бухгалтерия', d: 'приход и расход ассоциации', c: '#d9a400', i: '⚖️', h: '' },
-  { t: 'Сбор отчётов', d: 'должники, плательщики, баланс', c: '#7b8794', i: '📊', h: '' }];
+  { t: 'Сбор отчётов', d: 'должники, плательщики, авансы, вода', c: '#7b8794', i: '📊', h: 'reports' }];
 function showHome() {
   app.innerHTML = `<div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
       <span class="ti" style="background:${x.c}">${x.i}</span><span class="tt2"><b>${x.t}</b><span>${x.d}</span>
       <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div>`;
+}
+
+// ---------- отчёты ----------
+const REPS = [
+  { k: 'groups', t: 'Плательщики', d: 'группы по неоплаченным месяцам — нажмите на группу' },
+  { k: 'debtors', t: 'Должники', d: 'квартиры с долгом, по убыванию' },
+  { k: 'advances', t: 'Авансы', d: 'квартиры, оплатившие вперёд' },
+  { k: 'unpaid', t: 'Не платили в этом месяце', d: 'нет оплаты с 1-го числа' },
+  { k: 'water', t: 'Вода за месяц', d: 'начислено за воду по квартирам' }];
+let REP = null;
+const lpWhy = w => String(w || '').split(' · ').pop();
+async function showReports(kind, arg) {
+  kind = kind || 'groups';
+  app.innerHTML = `<div class="box noprint"><h2 style="margin-top:0">📊 Сбор отчётов</h2>
+      <div class="tabs">${REPS.map(r => `<button data-r="${r.k}" class="${r.k === kind ? 'on' : ''}" title="${r.d}">${r.t}</button>`).join('')}</div>
+      <div id="rp_flt"></div>
+      <p><button class="big" id="rp_print">🖨 Печать / PDF</button> <span class="muted">в окне печати можно выбрать «Сохранить как PDF»</span></p></div>
+    <div class="paper" id="rp_paper"><p class="muted">Собираю отчёт…</p></div>`;
+  document.querySelectorAll('[data-r]').forEach(b => b.onclick = () => { location.hash = 'reports=' + b.dataset.r; });
+  $('#rp_print').onclick = () => window.print();
+  const paper = $('#rp_paper');
+  const head = (title, sub, made) => `<table class="rhd"><tr><td><b>APLP 51/301</b><br>ул. Индепенденций, дом 14/1 и 14/2</td><td style="text-align:right">Составлено: ${made}</td></tr></table>
+    <h2 style="margin:6px 0 2px">${title}</h2><div class="muted" style="margin-bottom:8px">${sub}</div>`;
+  const tbl = (cols, rows, foot) => `<table class="rt"><tr>${cols.map(c => `<th class="${c[1] || ''}">${c[0]}</th>`).join('')}</tr>` +
+    rows.map((r, i) => `<tr>${cols.map(c => `<td class="${c[1] || ''}">${c[2](r, i)}</td>`).join('')}</tr>`).join('') + (foot || '') + '</table>';
+  const lastCols = [['Последняя оплата', 'c', x => x.last ? dmy(x.last.date) : '—'], ['Сумма', 'r', x => x.last ? lei(x.last.amount) : ''], ['За что', '', x => x.last ? esc(lpWhy(x.last.why)) : '']];
+  const aptCol = ['Кв.', 'c', x => `<a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a>`];
+  if (kind === 'water') {
+    const today = isoOf(new Date()), mon = arg || today.slice(0, 7);
+    $('#rp_flt').innerHTML = `<label class="muted">Месяц <input type="month" id="rp_m" value="${mon}" style="font-size:17px;padding:6px"></label>`;
+    $('#rp_m').onchange = () => { location.hash = 'reports=water&arg=' + $('#rp_m').value; };
+    const end = new Date(+mon.slice(0, 4), +mon.slice(5, 7), 0);
+    const { data, error } = await sb.rpc('aplp_report_water', { p_from: mon + '-01', p_to: isoOf(end) });
+    if (error) return paper.innerHTML = `<p class="err">${esc(error.message)}</p>`;
+    const m3 = data.reduce((a, x) => a + +x.m3, 0), sum = data.reduce((a, x) => a + +x.amount, 0);
+    paper.innerHTML = head('Вода за ' + ym(mon).toLowerCase(), 'Начислено за воду по квартирам (по счётчикам, по норме и по общему счётчику) · квартир: ' + data.length, dmy(today)) +
+      tbl([['№', 'c', (x, i) => i + 1], aptCol, ['Собственник', '', x => esc(x.name || '')], ['Расход, м³', 'r', x => String(Math.round(x.m3 * 1000) / 1000).replace('.', ',')], ['Сумма, лей', 'r', x => lei(x.amount)]], data,
+        `<tr class="tot"><td colspan="3">Итого</td><td class="r">${String(Math.round(m3 * 1000) / 1000).replace('.', ',')}</td><td class="r">${lei(sum)}</td></tr>`);
+    return;
+  }
+  if (!REP || REP.t < Date.now() - 60000) {
+    const { data, error } = await sb.rpc('aplp_report_apts');
+    if (error) return paper.innerHTML = `<p class="err">${esc(error.message)}</p>`;
+    REP = { t: Date.now(), d: data };
+  }
+  const D = REP.d, all = D.rows;
+  const G = GRADES.map((g, i) => ({ ...g, min: i ? GRADES[i - 1].max + 1 : 0 }));
+  const gOf = x => x.m == null ? -1 : G.findIndex(g => x.m <= g.max);
+  if (kind === 'groups' && arg == null) {
+    const rows = G.map((g, i) => ({ g, i, list: all.filter(x => gOf(x) === i) }));
+    const none = all.filter(x => gOf(x) === -1);
+    if (none.length) rows.push({ g: { t: 'Нет данных об оплате', c: '#5b6577', bg: '#f2f4f7', bd: '#c9ced6', min: null }, i: -1, list: none });
+    paper.innerHTML = head('Плательщики', `По числу неоплаченных месяцев · всего квартир: ${all.length}<span class="noprint"> · нажмите на строку, чтобы открыть список</span>`, D.made) +
+      `<table class="rt"><tr><th>Группа</th><th>Не оплачено</th><th class="r">Квартир</th><th class="r">Долг, лей</th></tr>` +
+      rows.map(r => `<tr class="rgr" data-i="${r.i}" style="cursor:pointer"><td><span class="grade" style="color:${r.g.c};background:${r.g.bg};border-color:${r.g.bd}">${r.g.t}</span></td>
+        <td>${r.g.min == null ? 'нет данных' : r.g.max >= 1e9 ? r.g.min + ' мес. и больше' : r.g.min === r.g.max ? r.g.min + ' мес.' : r.g.min + '–' + r.g.max + ' мес.'}</td>
+        <td class="r"><b style="font-size:20px">${r.list.length}</b></td><td class="r">${lei(r.list.reduce((a, x) => a + Math.max(0, -x.balance), 0))}</td></tr>`).join('') + '</table>';
+    paper.querySelectorAll('.rgr').forEach(tr => tr.onclick = () => { location.hash = 'reports=groups&arg=' + tr.dataset.i; });
+    return;
+  }
+  // списки с отбором
+  $('#rp_flt').innerHTML = `<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;font-size:15px">
+    ${kind === 'groups' ? '<a href="#reports=groups">← к группам</a>' : ''}
+    <span>сумма от <input type="number" id="f_min" style="width:90px"> до <input type="number" id="f_max" style="width:90px"> лей</span>
+    <span>последняя оплата с <input type="date" id="f_from"> по <input type="date" id="f_to"></span>
+    <label><input type="checkbox" id="f_none" checked> и квартиры без оплат</label></div>`;
+  let base, title, sub, money;
+  if (kind === 'groups') {
+    const i = +arg, g = i === -1 ? { t: 'Нет данных об оплате' } : G[i];
+    base = all.filter(x => gOf(x) === i).sort((a, b) => (b.m || 0) - (a.m || 0) || a.balance - b.balance);
+    title = g.t; sub = 'Квартиры группы'; money = x => x.balance < -40 ? Math.round(-x.balance) : 0;
+  } else if (kind === 'debtors') {
+    base = all.filter(x => x.balance < -40).sort((a, b) => a.balance - b.balance); title = 'Должники'; sub = 'Квартиры с долгом'; money = x => -x.balance;
+  } else if (kind === 'advances') {
+    base = all.filter(x => x.balance > 40).sort((a, b) => b.balance - a.balance); title = 'Авансы'; sub = 'Квартиры, оплатившие вперёд'; money = x => x.balance;
+  } else {
+    base = all.filter(x => !x.paid_this_month); title = 'Не платили в этом месяце'; sub = 'Нет оплаты с 1-го числа этого месяца'; money = x => Math.max(0, -x.balance);
+  }
+  const draw = () => {
+    const v = id => $(id).value, mn = v('#f_min') === '' ? null : +v('#f_min') * 100, mx = v('#f_max') === '' ? null : +v('#f_max') * 100;
+    const fr = v('#f_from'), to = v('#f_to'), none = $('#f_none').checked;
+    const rows = base.filter(x => {
+      const s = money(x);
+      if (mn != null && s < mn) return false; if (mx != null && s > mx) return false;
+      if (!x.last) return none;
+      if (fr && x.last.date < fr) return false; if (to && x.last.date > to) return false;
+      return true;
+    });
+    const tot = rows.reduce((a, x) => a + money(x), 0);
+    const amtTitle = kind === 'advances' ? 'Аванс, лей' : 'Долг, лей';
+    const cols = [['№', 'c', (x, i) => i + 1], aptCol, ['Ф.И.О.', '', x => esc(x.name || '')]];
+    if (kind === 'groups' || kind === 'unpaid') cols.push(['Не опл., мес.', 'c', x => x.m == null ? '—' : x.m], ['Оплачено по', '', x => x.pt ? ym(x.pt) : '—']);
+    cols.push([amtTitle, 'r', x => money(x) ? `<b${kind === 'advances' ? '' : ' style="color:#b42318"'}>${lei(money(x))}</b>` : '0']);
+    paper.innerHTML = head(title, `${sub} на ${D.made.slice(0, 10)} · всего: ${rows.length}`, D.made) +
+      tbl(cols.concat(lastCols), rows, `<tr class="tot"><td colspan="${cols.length - 1}">Итого</td><td class="r">${lei(tot)}</td><td colspan="3"></td></tr>`);
+  };
+  ['#f_min', '#f_max', '#f_from', '#f_to', '#f_none'].forEach(id => { $(id).oninput = draw; $(id).onchange = draw; });
+  draw();
 }
 
 // ---------- карточка: плитки как в старой программе ----------
@@ -925,6 +1029,7 @@ async function showTariffs() {
 async function route() {
   const p = new URLSearchParams(location.hash.slice(1));
   if (p.has('tariffs')) return showTariffs();
+  if (p.has('reports')) return showReports(p.get('reports'), p.get('arg'));
   if (p.has('readings')) return showReadings(p.get('readings'));
   if (p.has('cash')) return showCash(p.get('cash'), p.get('to'), p.get('apt'));
   if (p.has('journal')) return showCash(p.get('journal'), p.get('to'), p.get('apt'));
