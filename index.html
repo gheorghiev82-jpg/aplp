@@ -49,6 +49,7 @@
   .receipt .c { text-align:center; }
   .receipt td { border:0; padding:5px 8px 5px 0; }
   .receipt .ru { color:#444; font-size:14px; }
+  .receipt td.r { text-align:right; white-space:normal; }
   .receipt .copy { text-align:right; font-size:13px; color:#444; margin-bottom:6px; }
   .cut { text-align:center; color:#888; margin:14px 0; letter-spacing:1px; overflow:hidden; white-space:nowrap; }
   @page { size:A4 portrait; margin:10mm; }
@@ -244,7 +245,6 @@ async function showPay(c) {
     <div class="line"><span>Вода</span><b id="w">0,00</b></div>
     <div class="line"><span>Взносы вперёд (сверх долга)</span><b id="ahead">0,00</b></div>
     <div class="line"><span>К оплате</span><span class="sum" id="due">0,00</span></div>
-    <label>Плательщик</label><input id="payer" value="${esc(payer)}">
     <label>Получено, лей</label><input id="amt" class="must" inputmode="decimal">
     <p class="err" id="perr"></p>
     <p><button class="big green" id="accept">Принять</button> <a href="#apt=${encodeURIComponent(c.apt)}" style="margin-left:12px">Отмена</a></p>
@@ -269,11 +269,12 @@ async function showPay(c) {
     const readings = [...document.querySelectorAll('.rd')].filter(i => i.value !== '').map(i => ({ meter_id: +i.dataset.id, value: num(i.value) }));
     $('#accept').disabled = true; $('#accept').textContent = 'Записываю…';
     const { data: r, error: e } = await sb.rpc('aplp_accept_payment', { p: {
-      apt: c.apt, amount, months: Math.round(num($('#months').value)), payer: $('#payer').value.trim(),
+      apt: c.apt, amount, months: Math.round(num($('#months').value)), payer,
       client_key: key, readings, norm_months: $('#norm') ? Math.round(num($('#norm').value)) : 0 } });
     if (e) { $('#accept').disabled = false; $('#accept').textContent = 'Принять'; return $('#perr').textContent = e.message; }
     LIST = null;
-    showReceipt(c, r, $('#payer').value.trim());
+    const months = Math.max(0, Math.round(num($('#months').value)));
+    showReceipt(c, r, { ahead: Math.max(0, months - unpaid) * fee, aheadMonths: Math.max(0, months - unpaid), fee });
   };
 }
 
@@ -281,26 +282,42 @@ const bld = (apt) => { const n = parseInt(apt, 10); return n >= 200 ? '14/1' : n
 const RU_MONTHS = ['январь','февраль','март','апрель','май','июнь','июль','август','сентябрь','октябрь','ноябрь','декабрь'];
 const ruYm = (s) => { if (!s) return ''; const [y, m] = s.split('-'); return RU_MONTHS[+m - 1] + ' ' + y; };
 
-function showReceipt(c, r, payer) {
+function showReceipt(c, r, x) {
   const bal = r.balance ?? 0;
   const date = r.paid_on ? dmy(r.paid_on) : new Date().toLocaleDateString('ro-RO');
-  const row = (ro, ru, v) => `<tr><td>${ro}<br><span class="ru">${ru}</span></td><td>${v}</td></tr>`;
+  const row = (ro, ru, v) => `<tr><td>${ro}<br><span class="ru">${ru}</span></td><td class="r">${v}</td></tr>`;
+  // из чего состоит оплата
+  const debt = Math.max(0, -c.balance), adv = Math.max(0, c.balance);
+  const pt = c.paid_through || '0000-00';
+  const feeLines = (c.lines || []).filter(l => l.t === 'c' && l.s === 'fee' && l.d.slice(0, 7) > pt);
+  let fees = Math.min(debt, Math.max(0, feeLines.reduce((a, l) => a + l.amt, 0)));
+  const feeN = feeLines.filter(l => l.amt > 0).length;
+  const other = debt - fees;
+  const from = feeLines.length ? mmyy(feeLines[0].d) : '', to = feeLines.length ? mmyy(feeLines[feeLines.length - 1].d) : '';
+  const total = debt + (r.water || 0) + x.ahead - adv;
+  const parts = [
+    fees ? row(`Cotizații neachitate: ${feeN} luni (${from} – ${to})`, `Неоплаченные взносы: ${feeN} мес. (${from} – ${to})`, lei(fees)) : '',
+    other ? row('Alte datorii (apă, sold anterior)', 'Прочий долг (вода, прошлый остаток)', lei(other)) : '',
+    r.water ? row(`Apă: ${r.water_m3} m³ × ${lei(r.price)}`, `Вода: ${r.water_m3} м³ × ${lei(r.price)}`, lei(r.water)) : '',
+    x.ahead ? row(`Cotizații în avans: ${x.aheadMonths} luni × ${lei(x.fee)}`, `Взносы вперёд: ${x.aheadMonths} мес. × ${lei(x.fee)}`, lei(x.ahead)) : '',
+    adv ? row('Avans anterior', 'Прошлый аванс', '− ' + lei(adv)) : '',
+  ].join('');
   const one = (ro, ru) => `<div class="receipt">
     <div class="copy">${ro} / ${ru}</div>
-    <h3>CHITANȚĂ / КВИТАНЦИЯ nr. ${r.receipt_no}</h3>
+    <h3>CHITANȚĂ / КВИТАНЦИЯ</h3>
     <div class="c">APLP 51/301</div>
     <table style="margin-top:14px">
       ${row('Data', 'Дата', `<b>${date}</b>`)}
       ${row('Adresa', 'Адрес', `<b>str. Independenței ${bld(c.apt)}, ap. ${esc(c.apt)}</b><br><span class="ru">ул. Индепенденций ${bld(c.apt)}, кв. ${esc(c.apt)}</span>`)}
-      ${payer ? row('Plătitor', 'Плательщик', esc(payer)) : ''}
-      ${r.period_to ? row('Perioada', 'Период', `${roYm(r.period_from)} – ${roYm(r.period_to)}<br><span class="ru">${ruYm(r.period_from)} – ${ruYm(r.period_to)}</span>`) : ''}
-      ${r.water ? row('Apă', 'Вода', `${r.water_m3} m³ × ${lei(r.price)} = ${lei(r.water)} lei`) : ''}
-      ${row('Suma achitată', 'Оплачено', `<b style="font-size:22px">${lei(r.amount)} lei</b>`)}
+      ${r.period_to ? row('Perioada achitată', 'Оплаченный период', `${roYm(r.period_from)} – ${roYm(r.period_to)}<br><span class="ru">${ruYm(r.period_from)} – ${ruYm(r.period_to)}</span>`) : ''}
+      ${parts}
+      ${row('<b>Total de plată</b>', '<b>Итого к оплате</b>', `<b>${lei(Math.max(0, total))} lei</b>`)}
+      ${row('<b>Suma achitată</b>', '<b>Оплачено</b>', `<b style="font-size:22px">${lei(r.amount)} lei</b>`)}
       ${row('Sold după plată', 'Остаток после оплаты', Math.abs(bal) < 1 ? '0,00 lei' : bal < 0 ? `datorie / долг ${lei(-bal)} lei` : `avans / аванс ${lei(bal)} lei`)}
     </table>
   </div>`;
-  app.innerHTML = one('Exemplar pentru locatar', 'Экземпляр для жильца') + '<div class="cut">✂ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -</div>' +
-    one('Exemplar pentru arhivă', 'Экземпляр для архива') + `
+  app.innerHTML = one('Exemplar pentru arhivă', 'Экземпляр для архива') + '<div class="cut">✂ - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -</div>' +
+    one('Exemplar pentru locatar', 'Экземпляр для жильца') + `
   <p class="noprint" style="text-align:center"><button class="big" onclick="window.print()">Печать</button>
     <a href="#apt=${encodeURIComponent(c.apt)}" style="margin-left:12px">К карточке</a></p>`;
 }
