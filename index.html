@@ -107,7 +107,7 @@
   .task button, .task a.tb { font-size:17px; padding:9px 14px; border-radius:10px; border:1px solid #1a56b8; background:#fff; color:#1a56b8; cursor:pointer; text-decoration:none; }
   .task button.go, .task a.tb.go { background:#1a56b8; color:#fff; }
   .p6 { background:#fff; border-radius:12px; padding:8px 10px; overflow-x:auto; } .p6 h2 { margin:0 0 3px; font-size:16px; }
-  .p6 .six { display:flex; gap:6px; }
+  .p6 .six { display:flex; gap:6px; } .p6 .g24 { display:grid; grid-template-columns:repeat(24, 1fr); gap:2px; width:576px; }
   .p6 .p6e { background:#dbeafe; border:1px solid #93c5fd; border-radius:8px; padding:3px; } .p6 .p6e b { display:block; font-size:11px; color:#1e3a8a; margin:0 0 2px 2px; }
   .p6 .g7 { display:grid; grid-template-columns:repeat(7, 25px); gap:2px; }
   .p6 a, .p6 span.st { display:block; text-align:center; font-size:12px; line-height:20px; border-radius:4px; background:#fff; border:1px solid #cbd5e1; color:var(--ink); text-decoration:none; white-space:nowrap; overflow:hidden; }
@@ -690,14 +690,18 @@ function showHome() {
   const p6c = x => x === '|' ? '<span class="st" title="подъезд">🚪</span>' : '<a href="#apt=' + x.split('*')[0] + '"' + (x.includes('*') ? ' style="grid-column:span 2"' : '') + '>' + x.split('*')[0] + '</a>';
   const p6 = (t, l) => `<div class="p6e"><b>${t}</b><div class="g7">${l.map(p6c).join('')}</div></div>`;
   const rng = (a, b, ex = [], ins = {}) => { const o = []; for (let i = a; i <= b; i++) { if (ex.includes(i)) continue; o.push(String(i)); if (ins[i]) o.push(ins[i]); } return o; };
-  const fl = (n, l) => `<div class="fl"><i>${n} эт.</i><div class="fw">${l.map(x => `<a href="#apt=${encodeURIComponent(x)}" title="кв. ${x}">${x.replace(' ', '')}</a>`).join('')}</div></div>`;
+  const g24c = x => x === '|' ? '<span class="st" title="подъезд" style="grid-column:span 2">🚪</span>' : `<a href="#apt=${encodeURIComponent(x.replace('^', ''))}" title="кв. ${x.replace('^', '')}" style="grid-column:span ${x.endsWith('^') ? 1 : 2}">${x.replace('^', '')}</a>`;
+  const fl2 = k => { const b = 20 * (k - 1); const top = rng(b + 9, b + 20, [73], { 38: '38А', 75: '75А' }).map(x => x === '37' || x === '38' ? x + '^' : x);
+    const bot = [b + 1, b + 2, '|', b + 3, b + 4, b + 5, b + 6, '|', b + 7, b + 8].map(String);
+    return `<div class="p6e"><div class="g24">${top.map(g24c).join('')}</div><div class="g24" style="margin-top:2px">${bot.map(g24c).join('')}</div></div>`; };
+  const fl = (n, l) => typeof l === 'string' ? `<div class="fl"><i>${n} эт.</i>${l}</div>` : `<div class="fl"><i>${n} эт.</i><div class="fw">${l.map(x => `<a href="#apt=${encodeURIComponent(x)}" title="кв. ${x}">${x.replace(' ', '')}</a>`).join('')}</div></div>`;
   const house = (name, six, floors) => `<div class="p6g"><h2>🏢 Дом ${name}</h2>
     ${six ? `<div class="fl"><i>6 эт.</i><div class="six">${six}</div></div>` : '<div class="fl"><i>6 эт.</i><div class="fw muted" style="font-size:12px">есть ли 6-й этаж — уточнить</div></div>'}
     ${floors.map((l, i) => fl(5 - i, l)).join('')}<div class="cor"><span>← 1-й подъезд</span><span>коридор</span><span>2-й подъезд →</span></div></div>`;
   app.innerHTML = `<div class="homewrap"><div class="p6">
     ${house('14/2', p6('1-й подъезд · 101–112', ['104', '105', '106*2', '107', '108', '109', '103', '102', '101', '|', '112', '111', '110']) +
       p6('2-й подъезд · 113–124', ['116', '117', '118*2', '119', '120', '121', '115', '114', '113', '|', '124', '123', '122']),
-      [rng(81, 100), rng(61, 80, [73], { 75: '75А' }), rng(41, 60), rng(21, 40, [], { 38: '38А' }), rng(1, 20)])}
+      [fl2(5), fl2(4), fl2(3), fl2(2), fl2(1)])}
     ${house('14/1', '', [rng(271, 287), rng(254, 270), rng(237, 253), rng(220, 236, [], { 232: '232 А' }), rng(203, 219)])}
     <div class="pnote">Голубым — подтверждено, пунктиром — примерно. Нажмите на квартиру — откроется карточка.</div></div><div class="hright"><div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
       <span class="ti" style="background:${x.c}">${x.i}</span><span class="tt2"><b>${x.t}</b><span>${x.d}</span>
