@@ -274,7 +274,7 @@ async function showCard(apt, tab) {
       <h2 style="margin:8px 0 4px">Квартира ${esc(c.apt)}${c.merged ? ` <span class="muted">(объединена с кв. ${esc(c.merged)})</span>` : ''} <span class="muted" style="font-size:16px;font-weight:normal">ул. Индепенденций, дом ${bld(c.apt)}</span></h2>
       ${gr ? `<span class="grade" style="color:${gr.c};background:${gr.bg};border-color:${gr.bd}">${gr.t}</span>` : '<span class="grade" style="color:#5b6577;border-color:#c9ced6">Нет данных об оплате</span>'}
       <div style="margin-top:12px" class="big-sum">${advSum(c)}</div>
-      ${advOf(c).adv >= 1 && advOf(c).debt >= 1 ? `<div class="muted">Аванс — личные деньги жильца, без него не списывается. Итого: ${c.balance < 0 ? 'долг ' + lei(-c.balance) : 'аванс ' + lei(c.balance)} лей.</div>` : ''}
+      ${advOf(c).adv >= 1 && advOf(c).debt >= 1 ? `<div class="muted">Аванс — личные деньги жильца, без него не списывается. Итого: ${c.balance < 0 ? '<b class="debt">долг ' + lei(-c.balance) + ' лей</b>' : '<b class="adv">аванс ' + lei(c.balance) + ' лей</b>'}.</div>` : ''}
       <div class="muted">Оплачено по: ${ym(c.paid_through)}${c.unpaid_months ? ` · не оплачено месяцев: ${c.unpaid_months}` : ''}</div>
       ${c.info ? `<div class="info">${esc(c.info)}</div>` : ''}
       ${ME && ['owner','cashier'].includes(ME.role) ? `<p class="noprint"><button class="big green" id="paybtn">Принять оплату</button></p>` : ''}
