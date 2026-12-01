@@ -99,7 +99,7 @@
   .tile .ti { flex:0 0 64px; height:64px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:30px; }
   .tile .tt2 { display:flex; flex-direction:column; gap:6px; } .tile .tt2 b { font-size:20px; } .tile .tt2 span { color:var(--muted); font-size:15px; } .tile .tt2 i { font-style:normal; font-weight:bold; font-size:15px; margin-top:auto; }
   .bi.wrap .bro, .bi.wrap .bru { display:block; } .bi.wrap .bsep { display:none; }
-  .rcwrap.measure .rc { width:210mm; max-width:none; font-size:13pt; }
+  .rcwrap.measure .rc { width:210mm; max-width:none; font-size:13pt; height:148.5mm; overflow:hidden; border:0; }
   .tasks { background:#fff; border:3px solid #f59e0b; border-radius:14px; padding:14px 16px; margin-bottom:16px; }
   .tasks h2 { margin:0 0 8px; font-size:22px; } .tasks.ok { border-color:#22c55e; }
   .task { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; padding:10px 0; border-top:1px solid #eee; font-size:18px; }
@@ -456,10 +456,15 @@ function fitBi(root) {
   root.querySelectorAll('.bi').forEach(e => e.classList.remove('wrap'));
   root.querySelectorAll('.bi').forEach(e => { if (e.getClientRects().length > 1) e.classList.add('wrap'); });
 }
+// перед печатью: каждая квитанция должна целиком поместиться в половину листа A4 — если не помещается, уменьшаем масштаб
 window.addEventListener('beforeprint', () => {
   const w = document.querySelector('.rcwrap'); if (!w) return;
-  w.classList.add('measure'); fitBi(w); w.classList.remove('measure');
+  w.classList.add('measure'); fitBi(w);
+  w.querySelectorAll('.rc').forEach(rc => { const kids = [...rc.children]; let z = 1; kids.forEach(k => k.style.zoom = '');
+    while (rc.scrollHeight > rc.clientHeight - 6 && z > 0.5) { z = Math.round((z - 0.02) * 100) / 100; kids.forEach(k => k.style.zoom = z); } });
+  w.classList.remove('measure');
 });
+window.addEventListener('afterprint', () => document.querySelectorAll('.rcwrap .rc > *').forEach(k => k.style.zoom = ''));
 
 function showReceipt(c, r, x) {
   const info = x.info || {}, fi = info.fee_items || {};
