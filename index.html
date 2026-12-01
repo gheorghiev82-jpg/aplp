@@ -816,10 +816,13 @@ async function showReports(kind, arg) {
     const end = new Date(+mon.slice(0, 4), +mon.slice(5, 7), 0);
     const { data, error } = await sb.rpc('aplp_report_water', { p_from: mon + '-01', p_to: isoOf(end) });
     if (error) return paper.innerHTML = `<p class="err">${esc(error.message)}</p>`;
+    const wp = x => Math.max(0, Math.min(+x.amount, +x.paid || 0));
     const m3 = data.reduce((a, x) => a + +x.m3, 0), sum = data.reduce((a, x) => a + +x.amount, 0);
-    paper.innerHTML = head('Вода за ' + ym(mon).toLowerCase(), 'Начислено за воду по квартирам (по счётчикам, по норме и по общему счётчику) · квартир: ' + data.length, dmy(today)) +
-      tbl([['№', 'c', (x, i) => i + 1], aptCol, ['Собственник', '', x => esc(x.name || '')], ['Расход, м³', 'r', x => String(Math.round(x.m3 * 1000) / 1000).replace('.', ',')], ['Сумма, лей', 'r', x => lei(x.amount)]], data,
-        `<tr class="tot"><td colspan="3">Итого</td><td class="r">${String(Math.round(m3 * 1000) / 1000).replace('.', ',')}</td><td class="r">${lei(sum)}</td></tr>`);
+    const paidAll = data.reduce((a, x) => a + (+x.paid || 0), 0), paidW = data.reduce((a, x) => a + wp(x), 0);
+    paper.innerHTML = head('Вода за ' + ym(mon).toLowerCase(), 'Начислено за воду по квартирам (по счётчикам, по норме и по общему счётчику) · квартир: ' + data.length + '. «Оплачено за воду» — из оплат квартиры в этом месяце, сначала покрывается вода.', dmy(today)) +
+      tbl([['№', 'c', (x, i) => i + 1], aptCol, ['Собственник', '', x => esc(x.name || '')], ['Расход, м³', 'r', x => String(Math.round(x.m3 * 1000) / 1000).replace('.', ',')], ['Начислено за воду, лей', 'r', x => lei(x.amount)],
+        ['Оплачено за месяц (всего), лей', 'r', x => x.paid ? lei(x.paid) : ''], ['Оплачено за воду, лей', 'r', x => '<b>' + lei(wp(x)) + '</b>'], ['Вода не оплачена, лей', 'r', x => +x.amount - wp(x) > 0.4 ? '<span class="debt">' + lei(+x.amount - wp(x)) + '</span>' : '']], data,
+        `<tr class="tot"><td colspan="3">Итого</td><td class="r">${String(Math.round(m3 * 1000) / 1000).replace('.', ',')}</td><td class="r">${lei(sum)}</td><td class="r">${lei(paidAll)}</td><td class="r">${lei(paidW)}</td><td class="r">${lei(sum - paidW)}</td></tr>`);
     return;
   }
   if (!REP || REP.t < Date.now() - 60000) {
