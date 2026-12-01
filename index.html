@@ -110,9 +110,13 @@
   .p6 .p6e { background:#dbeafe; border:1px solid #93c5fd; border-radius:10px; padding:6px; margin-bottom:8px; } .p6 .p6e b { display:block; font-size:15px; color:#1e3a8a; margin:0 0 4px 2px; }
   .p6 .g7 { display:grid; grid-template-columns:repeat(7, 1fr); gap:4px; }
   .p6 .g7 a, .p6 .g7 span { display:block; text-align:center; font-size:16px; padding:7px 0; border-radius:6px; background:#fff; border:1px solid #cbd5e1; color:var(--ink); text-decoration:none; }
-  .p6 .g7 a:hover { border-color:#1a56b8; background:#eff6ff; } .p6 .g7 span.st { border:1px dashed #1a56b8; background:transparent; color:#1a56b8; font-size:13px; padding:8px 0; }
+  .p6 .fl { display:grid; grid-template-columns:40px 1fr; gap:6px; align-items:start; margin:4px 0; } .p6 .fl > i { font-style:normal; font-size:14px; color:var(--muted); text-align:right; padding-top:8px; }
+  .p6 .fw { display:flex; flex-wrap:wrap; gap:3px; padding:5px; border-radius:10px; border:1px dashed #94a3b8; background:#f8fafc; }
+  .p6 .fw a { flex:0 0 calc((100% - 18px) / 7); text-align:center; font-size:15px; padding:6px 0; border-radius:6px; background:#fff; border:1px solid #cbd5e1; color:var(--ink); text-decoration:none; }
+  .p6 .fw a:hover, .p6 .g7 a:hover { border-color:#1a56b8; background:#eff6ff; } .p6 h2 + .p6note { margin-top:-4px; }
+  .p6 .p6g { margin-bottom:14px; } .p6 .cor { font-size:13px; color:var(--muted); display:flex; justify-content:space-between; margin:2px 0 0 46px; } .p6 .g7 span.st { border:1px dashed #1a56b8; background:transparent; color:#1a56b8; font-size:13px; padding:8px 0; }
   @media (min-width:1000px) { main:has(.homewrap) { max-width:1280px; } .homewrap { display:grid; grid-template-columns:330px 1fr; gap:16px; align-items:start; }
-    main:has(.p6) { max-width:1640px; } .homewrap:has(.p6) { grid-template-columns:330px 330px 1fr; } .homewrap .p6 { margin-bottom:0; } .homewrap .tasks { position:sticky; top:12px; margin-bottom:0; } .homewrap .task { flex-direction:column; align-items:stretch; } .homewrap .task .tx { flex:none; } .homewrap .task a.tb, .homewrap .task button { text-align:center; } }
+    main:has(.p6) { max-width:1700px; } .homewrap:has(.p6) { grid-template-columns:390px 330px 1fr; } .homewrap .p6 { margin-bottom:0; } .homewrap .tasks { position:sticky; top:12px; margin-bottom:0; } .homewrap .task { flex-direction:column; align-items:stretch; } .homewrap .task .tx { flex:none; } .homewrap .task a.tb, .homewrap .task button { text-align:center; } }
   .hwt td, .hwt th { font-size:15px; } .hwt .bad { color:#c62828; font-weight:bold; } .hwt .okk { color:#1f7a4d; }
   @page { size:A4 portrait; margin:0; }
   .balwrap { display:flex; gap:12px; align-items:flex-start; } .balmain { flex:1; min-width:0; }
@@ -678,10 +682,17 @@ const TILES = [
 function showHome() {
   const p6c = x => x === '|' ? '<span class="st" title="подъезд">🚪</span>' : '<a href="#apt=' + x.split('*')[0] + '"' + (x.includes('*') ? ' style="grid-column:span 2"' : '') + '>' + x.split('*')[0] + '</a>';
   const p6 = (t, l) => `<div class="p6e"><b>${t}</b><div class="g7">${l.map(p6c).join('')}</div></div>`;
-  app.innerHTML = `<div class="homewrap"><div class="p6"><h2>🏢 Дом 14/2 · 6 этаж</h2>
-    ${p6('1-й подъезд · кв. 101–112', ['104', '105', '106*2', '107', '108', '109', '103', '102', '101', '|', '112', '111', '110'])}
-    ${p6('2-й подъезд · кв. 113–124', ['116', '117', '118*2', '119', '120', '121', '115', '114', '113', '|', '124', '123', '122'])}
-    <div class="muted" style="font-size:14px">Нажмите на квартиру — откроется её карточка.</div></div><div id="tasks"></div><div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
+  const rng = (a, b, ex = [], ins = {}) => { const o = []; for (let i = a; i <= b; i++) { if (ex.includes(i)) continue; o.push(String(i)); if (ins[i]) o.push(ins[i]); } return o; };
+  const fl = (n, l) => `<div class="fl"><i>${n} эт.</i><div class="fw">${l.map(x => `<a href="#apt=${encodeURIComponent(x)}">${x}</a>`).join('')}</div></div>`;
+  const house = (name, six, floors) => `<div class="p6g"><h2>🏢 Дом ${name}</h2>
+    ${six ? `<div class="fl"><i>6 эт.</i><div>${six}</div></div>` : '<div class="fl"><i>6 эт.</i><div class="fw muted" style="font-size:14px">есть ли 6-й этаж — уточнить</div></div>'}
+    ${floors.map((l, i) => fl(5 - i, l)).join('')}<div class="cor"><span>← 1-й подъезд</span><span>коридор</span><span>2-й подъезд →</span></div></div>`;
+  app.innerHTML = `<div class="homewrap"><div class="p6">
+    ${house('14/2', p6('1-й подъезд · кв. 101–112', ['104', '105', '106*2', '107', '108', '109', '103', '102', '101', '|', '112', '111', '110']) +
+      p6('2-й подъезд · кв. 113–124', ['116', '117', '118*2', '119', '120', '121', '115', '114', '113', '|', '124', '123', '122']),
+      [rng(81, 100), rng(61, 80, [73], { 75: '75А' }), rng(41, 60), rng(21, 40, [], { 38: '38А' }), rng(1, 20)])}
+    ${house('14/1', '', [rng(271, 287), rng(254, 270), rng(237, 253), rng(220, 236, [], { 232: '232 А' }), rng(203, 219)])}
+    <div class="muted" style="font-size:14px">Голубым — расстановка подтверждена, пунктиром — пока примерно. Нажмите на квартиру — откроется её карточка.</div></div><div id="tasks"></div><div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
       <span class="ti" style="background:${x.c}">${x.i}</span><span class="tt2"><b>${x.t}</b><span>${x.d}</span>
       <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div></div>`;
   drawTasks();
