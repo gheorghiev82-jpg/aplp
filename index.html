@@ -1101,6 +1101,23 @@ async function cardTiles(c, box) {
     ['Вывоз мусора (Auto salubritate)', `${c.residents ?? 0} чел. × ${lei(rt.garbage || 0)}`, pr.garbage, ex.includes('salub') ? 'не платит' : sp.includes('garbage') ? 'особая сумма' : ''],
     ['Хоз. расходы', 'с квартиры', pr.hoz, ex.includes('hoz') || conc ? 'не платит' + (conc ? ' (консильер)' : '') : sp.includes('hoz') ? 'особая сумма' : '']];
   const notes = d.notes || [], act = notes.filter(n => !n.archived), arch = notes.filter(n => n.archived);
+  // Telegram: открываем чат с номером, текст копируем — отправляет сам кассир
+  const tgNum = s => { let x = String(s || '').replace(/[^0-9]/g, ''); if (x.startsWith('00')) x = x.slice(2);
+    if (x.length === 9 && x[0] === '0') x = '373' + x.slice(1); else if (x.length === 8) x = '373' + x; return x.length >= 10 ? x : ''; };
+  const tgList = [];
+  [['Собственник', own], ['Доверенное лицо', tr], ['Съёмщик', ten], ['Родственник', rel]].forEach(([role, p]) =>
+    String(p.phone || '').split(/[,;]| и /).forEach(ph => { const n = tgNum(ph); if (n && !tgList.some(z => z.n === n)) tgList.push({ role, name: p.name || '', ph: ph.trim(), n }); }));
+  const tgText = k => { const s = advOf(c), L = debtLbl(c), hi = 'Здравствуйте! Ассоциация APLP 51/301, кв. ' + c.apt + '.';
+    if (k === 'state') return hi + (s.debt >= 1 ? ' ' + L.t + ': ' + lei(s.debt) + ' лей.' : ' Долга нет.') + (s.adv >= 1 ? ' Аванс: ' + lei(s.adv) + ' лей.' : '') +
+      (c.balance < -0.4 ? ' К оплате: ' + lei(-c.balance) + ' лей.' : '') + ' Спасибо!';
+    if (k === 'water') return hi + ' Напоминаем: пожалуйста, передайте показания счётчика воды. Спасибо!';
+    return hi + ' '; };
+  const tgTile = canNote ? `<div class="ctile wide"><div class="ck">✈️ Написать в Telegram</div>
+      ${tgList.length ? `<div style="display:flex;gap:8px;flex-wrap:wrap;margin:6px 0"><button class="cbtn tg_t" data-t="state">Состояние счёта</button><button class="cbtn tg_t" data-t="water">Напомнить о показаниях</button><button class="cbtn tg_t" data-t="free">Свой текст</button></div>
+      <textarea id="tg_text" rows="3" style="width:100%;font-size:16px">${esc(tgText('state'))}</textarea>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">${tgList.map(z => `<button class="nsave tg_go" data-n="${z.n}" style="background:#229ed9">✈️ ${esc(z.role)}${z.name ? ': ' + esc(z.name) : ''} · ${esc(z.ph)}</button>`).join('')}</div>
+      <div class="muted" id="tg_msg" style="margin-top:6px">Нажмите на человека — откроется чат в Telegram, а текст скопируется. Вставьте его (Ctrl+V, на телефоне — долгое нажатие → «Вставить») и нажмите «Отправить».</div>`
+      : '<div class="muted">В карточке нет номера телефона. Добавьте его в плитке «Собственник» или «Кто проживает» (✎).</div>'}</div>` : '';
   const noteItem = n => `<div class="nitem"><span class="ndate">${dmy(n.date)}</span> ${esc(n.text)}${canNote ? ` <a href="javascript:void 0" class="narc" data-id="${n.id}" data-a="${n.archived ? 'restore' : 'archive'}">${n.archived ? 'вернуть' : 'убрать в архив'}</a>` : ''}</div>`;
   box.innerHTML = `<section class="csect"><h3>🏠 Квартира и жильцы</h3><div class="cgrid">
       ${tile('owner', 'Собственник', esc(own.name || '—') + (conc ? ' <span class="conc">🛎 Консильер</span>' : ''),
@@ -1113,7 +1130,7 @@ async function cardTiles(c, box) {
         ${act.length ? noteItem(act[0]) + (act.length > 1 ? `<details><summary>История заметок (${act.length - 1})</summary>${act.slice(1).map(noteItem).join('')}</details>` : '') : '<div class="muted">Заметок нет</div>'}
         ${arch.length ? `<details><summary>Архив заметок (${arch.length})</summary>${arch.map(noteItem).join('')}</details>` : ''}
         ${canNote ? '<textarea id="n_new" rows="2" placeholder="Новая заметка — сохранится с сегодняшней датой" style="width:100%;font-size:16px;margin-top:8px"></textarea><button class="nsave" id="n_save">💾 Сохранить заметку</button> <span class="err" id="n_err"></span>' : ''}
-      </div></div></section>
+      </div>${tgTile}</div></section>
     <section class="csect"><h3>💰 Состояние счёта</h3><div class="cgrid">
       ${tile('balance', 'Начислено или долг / Аванс', `<span class="${debtLbl(c).cls}" style="font-size:20px">${debtLbl(c).t}: ${lei(advOf(c).debt)}</span><br><span class="adv" style="font-size:20px">Аванс ${lei(advOf(c).adv)}</span>`, (advOf(c).pre >= 1 ? 'оплачено вперёд ' + lei(advOf(c).pre) + ' · ' : '') + 'итого <b class="' + (c.balance < -0.4 ? 'debt">−' : 'adv">+') + lei(Math.abs(c.balance)) + '</b>' + (owner ? '<br>✎ поправка остатка с причиной' : ''))}
       <div class="ctile"><div class="ck">Последняя оплата${lpD ? ' · ' + dmy(lpD.date) : d.last_sheet ? ' · ' + esc(d.last_sheet) : ''}</div><div class="cv">${lpD ? lei(lpD.amount) + ' лей' + (lpMonths ? ` <span style="font-size:16px;font-weight:normal">за ${lpMonths} мес.</span>` : '') : '—'}</div>
@@ -1130,6 +1147,15 @@ async function cardTiles(c, box) {
       ${feeRows.map(r => `<tr><td>${r[0]}</td><td class="muted">${r[1]}${r[3] ? ' · <b style="color:#b26a00">' + r[3] + '</b>' : ''}</td><td class="r">${lei(r[2] || 0)} лей</td></tr>`).join('')}
       <tr class="tot"><td><b>Итого взнос в месяц</b></td><td></td><td class="r"><b>${lei((pr.area || 0) + (pr.repair || 0) + (pr.garbage || 0) + (pr.hoz || 0))} лей</b></td></tr></table>
       ${d.fee != null && d.fee !== (pr.area || 0) + (pr.repair || 0) + (pr.garbage || 0) + (pr.hoz || 0) ? `<p class="muted">За текущий месяц начисляется ${lei(d.fee)} лей; новая сумма — со следующего неначисленного месяца.</p>` : ''}</section>`;
+  // Telegram
+  box.querySelectorAll('.tg_t').forEach(b => b.onclick = () => { $('#tg_text').value = tgText(b.dataset.t); $('#tg_text').focus(); });
+  box.querySelectorAll('.tg_go').forEach(b => b.onclick = async () => {
+    const t = $('#tg_text').value.trim(); let ok = true;
+    try { await navigator.clipboard.writeText(t); } catch (e) { ok = false; }
+    window.open('https://t.me/+' + b.dataset.n, '_blank');
+    $('#tg_msg').innerHTML = ok ? '<b style="color:#1f7a4d">✓ Текст скопирован.</b> В открывшемся чате Telegram вставьте его (Ctrl+V или долгое нажатие → «Вставить») и нажмите «Отправить». Если Telegram пишет, что номер не найден — у человека нет Telegram или номер скрыт настройками.'
+      : '<span class="err">Не удалось скопировать текст — выделите его в поле выше и скопируйте вручную.</span>';
+  });
   // заметки
   const reload = () => showCard(c.apt, 'debt');
   if ($('#n_save')) $('#n_save').onclick = async () => {
