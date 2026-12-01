@@ -400,10 +400,12 @@ async function showPay(c) {
     <div class="line"><span>Вода</span><b id="w">0,00</b></div>
     <div class="line"><span>Взносы вперёд (сверх долга)</span><b id="ahead">0,00</b></div>
     <div class="line"><span>К оплате</span><span class="sum" id="due">0,00</span></div>
+    <p id="advnote" style="color:#1f7a4d;font-weight:bold;margin:4px 0"></p>
     <label>Получено, лей</label><input id="amt" class="must" inputmode="decimal">
     <p class="err" id="perr"></p>
     <p><button class="big green" id="accept">Принять</button> <a href="#apt=${encodeURIComponent(c.apt)}" style="margin-left:12px">Отмена</a></p>
   </div>`;
+  let dueNow = 0, needNow = false;
   const calc = () => {
     let m3 = 0;
     document.querySelectorAll('.rd').forEach(i => { if (i.value !== '' && i.dataset.last !== '') m3 += Math.max(0, num(i.value) - num(i.dataset.last)); });
@@ -415,12 +417,19 @@ async function showPay(c) {
     $('#w').textContent = lei(water) + (m3 ? ` (${m3} м³)` : '');
     $('#ahead').textContent = lei(ahead);
     $('#due').textContent = lei(due) + ' лей';
+    dueNow = due; needNow = months > 0 || water > 0;
+    $('#advnote').textContent = due === 0 && needNow && advOf(c).adv > 0 ? '✓ Аванса хватает. Впишите «Получено» 0 — взносы' + (water > 0 ? ' и вода' : '') + ' спишутся с аванса.' : '';
   };
   body.querySelectorAll('input').forEach(i => i.oninput = calc);
   calc();
   $('#accept').onclick = async () => {
-    const amount = Math.round(num($('#amt').value) * 100);
-    if (amount <= 0) return $('#perr').textContent = 'Укажите полученную сумму';
+    const raw = $('#amt').value.trim(), amount = Math.round(num(raw) * 100);
+    if (raw === '' || amount < 0) return $('#perr').textContent = 'Укажите полученную сумму (0 — если всё списывается с аванса)';
+    if (amount === 0) {
+      if (!needNow) return $('#perr').textContent = 'Нечего списывать: укажите месяцы взносов или показания воды';
+      if (dueNow > 0) return $('#perr').textContent = 'Аванса не хватает: к оплате ' + lei(dueNow) + ' лей. Примите доплату.';
+      if (!confirm('Провести без денег? Взносы будут списаны с аванса жильца, будет квитанция на 0 лей.')) return;
+    }
     const readings = [...document.querySelectorAll('.rd')].filter(i => i.value !== '').map(i => ({ meter_id: +i.dataset.id, value: num(i.value) }));
     $('#accept').disabled = true; $('#accept').textContent = 'Записываю…';
     const { data: r, error: e } = await sb.rpc('aplp_accept_payment', { p: {
