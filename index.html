@@ -127,7 +127,7 @@
   .ndesc { color:#1a56b8; cursor:help; }
   @media print { .bgrp { break-inside:avoid; } .bgrp:not([open]) table { display:none; } }
   .pdfmode { border:0 !important; overflow:visible !important; } .pdfmode a { color:#000; text-decoration:none; }
-  main:has(#ar_paper), main:has(#rp_paper) { max-width:1280px; } #ar_paper { overflow-x:auto; } .rt.art { font-size:13px; } .rt.art td, .rt.art th { padding:3px 4px; } .rt.art th { white-space:normal; vertical-align:bottom; } .rt.art td { white-space:nowrap; } .rt.art td:nth-child(3) { white-space:normal; } .rt.art th.r, .rt.art th.c { width:1%; } .rt.art { width:auto; margin:0 auto; } .rt.art td:nth-child(3) { min-width:170px; max-width:240px; }
+  main:has(#ar_paper), main:has(#rp_paper) { max-width:1280px; } #ar_paper { overflow-x:auto; } .rt.art { font-size:13px; } .rt.art td, .rt.art th { padding:3px 4px; } .rt.art th { white-space:normal; vertical-align:bottom; } .rt.art td { white-space:nowrap; } .rt.art td.nm { white-space:normal; width:220px; } .rt.art { width:auto; margin:0 auto; }
   @page arch { size:A4 landscape; margin:6mm 5mm; }
   @media print { .rt.art { font-size:8pt; width:auto; } .rt.art td, .rt.art th { padding:1px 2px; } .btiles { break-inside:avoid; }
     #ar_paper { page:arch; overflow:visible !important; } main:has(#ar_paper) { max-width:none !important; } .rt.art tr { break-inside:avoid; } .rt.art thead { display:table-header-group; } }
@@ -1354,7 +1354,7 @@ async function showArchive(mon, f) {
   const cols = old ? [
     ['№', 'c', (x, i) => i + 1],
     ['Кв.', 'c', x => `<a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a>`],
-    ['Ф.И.О.', '', x => esc(x.name || '')],
+    ['Ф.И.О.', 'nm', x => esc(x.name || '')],
     ['Жиль&shy;цов', 'c', x => x.residents ?? ''],
     ['Мет&shy;раж,<br>м²', 'r', x => x.area != null ? String(x.area).replace('.', ',') : ''],
     ['На<br>начало', 'r', x => sg(x.start)],
@@ -1370,7 +1370,7 @@ async function showArchive(mon, f) {
     ['На<br>конец', 'r', x => '<b>' + sg(x.end) + '</b>']] : [
     ['№', 'c', (x, i) => i + 1],
     ['Кв.', 'c', x => `<a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a>`],
-    ['Ф.И.О.', '', x => esc(x.name || '')],
+    ['Ф.И.О.', 'nm', x => esc(x.name || '')],
     ['Жильцов', 'c', x => x.residents ?? ''],
     ['Мет&shy;раж,<br>м²', 'r', x => x.area != null ? String(x.area).replace('.', ',') : ''],
     ['На начало<br>месяца', 'r', x => sg(x.start)],
