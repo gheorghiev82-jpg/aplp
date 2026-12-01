@@ -688,8 +688,6 @@ async function drawTasks() {
   t.receipts.forEach(r => items.push(`<div class="task"><span class="tx">🧾 <b>Квитанция не распечатана</b> — кв. ${esc(r.apt)}, ${lei(r.amount)} лей
       <small>оплата ${esc(r.at)}${r.by ? ' · принял(а) ' + esc(r.by) : ''}${r.sent ? ' · ✓ отправлена картинкой' : ''} · бумажной копии для папки ещё нет</small></span>
       ${can ? `<a class="tb go" href="#rc=${r.id}&apt=${encodeURIComponent(r.apt)}">Открыть и распечатать</a><button data-mark="${r.id}">Уже распечатана</button>` : ''}</div>`));
-  if (t.house.length) items.push(`<div class="task"><span class="tx">💧 <b>Внесите показания домовых счётчиков за ${pm}</b><small>не внесено: дом ${t.house.join(', дом ')}</small></span>
-      <a class="tb go" href="#housewater">Внести</a></div>`);
   if (!t.bill) items.push(`<div class="task"><span class="tx">📄 <b>Внесите платёжку Apă Canal за ${pm}</b><small>сколько м³ и сколько лей начислил Apă Canal по обоим домам</small></span>
       <a class="tb go" href="#housewater">Внести</a></div>`);
   if (!t.archive) items.push(`<div class="task"><span class="tx">🖨 <b>Распечатайте «Архив за ${pm}» и вложите в папку</b><small>раз в месяц, после окончания месяца</small></span>
