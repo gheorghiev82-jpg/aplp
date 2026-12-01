@@ -718,7 +718,8 @@ async function drawHouseWater(box) {
   box.innerHTML = `<div class="box" id="hw" style="border:2px solid ${C};background:#f7f3ff">
     <h3 style="margin-top:0;color:${C}">🏢 Главные счётчики домов и счёт Apă Canal</h3>
     <p class="muted">Раз в месяц: внесите показания главных счётчиков — программа сразу посчитает расход с прошлого месяца и сумму по тарифу. Когда придёт счёт Apă Canal — внесите его сумму. Ниже — сравнение по месяцам.</p>
-    ${canWrite ? `<label class="muted">За какой месяц<br><input type="month" id="hw_m" value="${prev}" style="width:220px"></label>
+    ${canWrite ? `<label class="muted">За какой месяц<br><input type="month" id="hw_m" value="${prev}" max="${isoOf(new Date()).slice(0, 7)}" style="width:220px"></label>
+    <span class="muted" style="margin-left:8px">можно выбрать любой прошлый месяц и внести старые показания и счета</span>
     <div style="display:flex;gap:12px;flex-wrap:wrap;margin:8px 0">${houseIn(1, '14/1')}${houseIn(2, '14/2')}</div>
     <div id="hw_tot" style="border-radius:8px;padding:8px 14px;background:${C};color:#fff;font-size:18px;display:inline-block"></div>
     <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-top:10px">
@@ -734,6 +735,8 @@ async function drawHouseWater(box) {
   const calc = () => {
     if (!canWrite) return;
     const m = $('#hw_m').value, row = D.find(x => x.month === m) || {}, price = row.price || 0;
+    if (!price) { [1, 2].forEach(k => { const p = prevOf(m, 'h' + k); $('#hw_' + k + 'p').textContent = p ? 'прошлое: ' + f3(p['h' + k].reading) + ' (' + ym(p.month) + ')' : 'прошлых показаний нет — это будет начальное'; $('#hw_' + k + 'c').innerHTML = ''; });
+      $('#hw_tot').innerHTML = 'Цена воды за ' + ym(m) + ' не задана — <a href="#tariffs" style="color:#fff">добавьте её в «Изменения тарифов»</a>, тогда посчитается сумма'; return; }
     let tot = 0, all = true;
     [1, 2].forEach(k => {
       const p = prevOf(m, 'h' + k), v = $('#hw_' + k).value.trim();
@@ -760,14 +763,15 @@ async function drawHouseWater(box) {
     if (error) return $('#hw_tab').innerHTML = `<span class="err">${esc(error.message)}</span>`;
     D = data; fill();
     const rows = D.filter(x => x.h1 || x.h2 || x.bill);
+    if (canWrite && !$('#hw_m').min && D.length) $('#hw_m').min = '2015-01';
     $('#hw_tab').innerHTML = rows.length ? `<table class="hwt" style="background:#fff"><tr><th>Месяц</th><th class="r">Дом 14/1, м³</th><th class="r">Дом 14/2, м³</th><th class="r">Всего, м³</th><th class="r">Цена, лей/м³</th>
         <th class="r">По счётчикам, лей</th><th class="r">Счёт Apă Canal, лей</th><th class="r">Разница, лей</th><th class="r">Квартирам начислено, м³</th></tr>` + rows.map(x => {
         const u1 = x.h1 ? x.h1.used : null, u2 = x.h2 ? x.h2.used : null, hs = u1 != null && u2 != null ? r3(u1 + u2) : null;
-        const calcL = hs != null ? Math.round(hs * x.price) : null, bill = x.bill ? x.bill.amount : null;
+        const calcL = hs != null && x.price ? Math.round(hs * x.price) : null, bill = x.bill ? x.bill.amount : null;
         const dif = calcL != null && bill != null ? bill - calcL : null;
         const cell = (h, u) => h ? (u != null ? '<b>' + f3(u) + '</b>' : '<span class="muted">начальное</span>') + '<br><span class="muted">пок. ' + f3(h.reading) + ' · ' + d2(h.read_on) + '</span>' : '—';
         return `<tr><td><b>${ym(x.month)}</b></td><td class="r">${cell(x.h1, u1)}</td><td class="r">${cell(x.h2, u2)}</td><td class="r"><b>${f3(hs)}</b></td>
-          <td class="r">${lei(x.price || 0)}</td><td class="r"><b>${calcL != null ? lei(calcL) : '—'}</b></td><td class="r"><b>${bill != null ? lei(bill) : '—'}</b></td>
+          <td class="r">${x.price ? lei(x.price) : '<span class="muted">нет тарифа</span>'}</td><td class="r"><b>${calcL != null ? lei(calcL) : '—'}</b></td><td class="r"><b>${bill != null ? lei(bill) : '—'}</b></td>
           <td class="r">${dif == null ? '—' : `<span class="${dif > 0 ? 'bad' : 'okk'}">${dif > 0 ? '+' : dif < 0 ? '−' : ''}${lei(Math.abs(dif))}</span>`}</td>
           <td class="r">${x.apts != null ? f3(+x.apts) : '—'}</td></tr>`; }).join('') + `</table>
         <p class="muted" style="font-size:15px">Расход = показание месяца минус показание прошлого месяца. «По счётчикам» = расход × цена воды из тарифов. «Разница» = счёт Apă Canal минус расчёт по счётчикам: красным — Apă Canal выставил больше. «Квартирам начислено» — вода, начисленная квартирам при оплатах в этом месяце (для сравнения; жильцы платят за воду не каждый месяц).</p>`
