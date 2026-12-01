@@ -128,7 +128,9 @@
   @media print { .bgrp { break-inside:avoid; } .bgrp:not([open]) table { display:none; } }
   .pdfmode { border:0 !important; overflow:visible !important; } .pdfmode a { color:#000; text-decoration:none; }
   main:has(#ar_paper), main:has(#rp_paper) { max-width:1280px; } #ar_paper { overflow-x:auto; } .rt.art { font-size:13px; } .rt.art td, .rt.art th { padding:3px 4px; } .rt.art th { white-space:normal; vertical-align:bottom; } .rt.art td { white-space:nowrap; } .rt.art td:nth-child(3) { white-space:normal; }
-  @media print { .rt.art { font-size:8.5pt; } .rt.art td, .rt.art th { padding:2px 3px; } .btiles { break-inside:avoid; } }
+  @page arch { size:A4 landscape; margin:8mm; }
+  @media print { .rt.art { font-size:8.5pt; width:100%; } .rt.art td, .rt.art th { padding:2px 3px; } .btiles { break-inside:avoid; }
+    #ar_paper { page:arch; overflow:visible !important; } main:has(#ar_paper) { max-width:none !important; } .rt.art tr { break-inside:avoid; } .rt.art thead { display:table-header-group; } }
   .paper { background:#fff; border:1px solid var(--b); border-radius:8px; padding:14px 16px; }
   .rhd { width:100%; border-bottom:2px solid #000; margin-bottom:4px; font-size:14px; }
   .rt { width:100%; border-collapse:collapse; font-size:15px; }
@@ -1393,7 +1395,7 @@ async function showArchive(mon, f) {
       <div class="btile"><div class="ck">Собрано за месяц</div><div class="cv adv">${lei(all.reduce((a, x) => a + (+x.paid || 0), 0))}</div></div>
       <div class="btile"><div class="ck">Долги на конец</div><div class="cv debt">${lei(debtEnd)}</div></div>
       <div class="btile"><div class="ck">Авансы на конец</div><div class="cv adv">${lei(advEnd)}</div></div></div>
-    <table class="rt art"><tr>${cols.map(c => `<th class="${c[1]}">${c[0]}</th>`).join('')}</tr>` +
+    <table class="rt art"><thead><tr>${cols.map(c => `<th class="${c[1]}">${c[0]}</th>`).join('')}</tr></thead>` +
     rows.map((r, i) => `<tr>${cols.map(c => `<td class="${c[1]}">${c[2](r, i)}</td>`).join('')}</tr>`).join('') + foot + '</table>';
 }
 
