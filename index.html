@@ -709,65 +709,84 @@ async function drawTasks() {
 async function drawHouseWater(box) {
   const canWrite = ME && ['owner', 'cashier'].includes(ME.role);
   const prev = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return isoOf(d).slice(0, 7); })();
-  box.innerHTML = `<div class="box pay" id="hw"><h2 style="margin-top:0">🏢 Домовые счётчики и платёжка Apă Canal</h2>
-    <p class="muted">Раз в месяц: показания главных счётчиков домов 14/1 и 14/2 и платёжка Apă Canal (одна на оба дома). Ниже — сравнение по месяцам.</p>
-    ${canWrite ? `<label>За какой месяц</label><input type="month" id="hw_m" value="${prev}" style="width:220px">
-    <div style="display:flex;gap:16px;flex-wrap:wrap">
-      <div><label>Дом 14/1 — показание, м³</label><input id="hw_1" inputmode="decimal" style="width:200px"><div class="muted" id="hw_1p"></div></div>
-      <div><label>Дом 14/2 — показание, м³</label><input id="hw_2" inputmode="decimal" style="width:200px"><div class="muted" id="hw_2p"></div></div>
-      <div><label>Дата снятия</label><input type="date" id="hw_d" value="${isoOf(new Date())}" style="width:200px"></div></div>
-    <div style="display:flex;gap:16px;flex-wrap:wrap">
-      <div><label>Apă Canal начислил, м³</label><input id="hw_am" inputmode="decimal" style="width:200px"></div>
-      <div><label>Apă Canal, сумма к оплате, лей</label><input id="hw_al" inputmode="decimal" style="width:200px"></div></div>
-    <label>Комментарий (необязательно)</label><input id="hw_n" style="width:100%">
-    <p><button class="big green" id="hw_save">Записать</button> <span class="err" id="hw_err"></span><span id="hw_ok" style="color:#1f7a4d;font-weight:bold"></span></p>` : ''}
+  const C = '#7c3aed';
+  const houseIn = (k, h) => `<div style="border:1px solid #c4b5fd;border-radius:10px;padding:10px 14px;background:#fff;flex:1 1 260px">
+      <div style="font-size:19px;font-weight:bold;color:${C};margin-bottom:4px">Дом ${h}</div>
+      <label class="muted">Показание главного счётчика, м³<br><input id="hw_${k}" inputmode="decimal" style="width:200px"></label>
+      <label class="muted">Дата снятия<br><input type="date" id="hw_d${k}" value="${isoOf(new Date())}" max="${isoOf(new Date())}" style="width:200px"></label>
+      <div class="muted" id="hw_${k}p" style="margin-top:6px"></div><div id="hw_${k}c" style="font-size:18px;margin-top:2px"></div></div>`;
+  box.innerHTML = `<div class="box" id="hw" style="border:2px solid ${C};background:#f7f3ff">
+    <h3 style="margin-top:0;color:${C}">🏢 Главные счётчики домов и счёт Apă Canal</h3>
+    <p class="muted">Раз в месяц: внесите показания главных счётчиков — программа сразу посчитает расход с прошлого месяца и сумму по тарифу. Когда придёт счёт Apă Canal — внесите его сумму. Ниже — сравнение по месяцам.</p>
+    ${canWrite ? `<label class="muted">За какой месяц<br><input type="month" id="hw_m" value="${prev}" style="width:220px"></label>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;margin:8px 0">${houseIn(1, '14/1')}${houseIn(2, '14/2')}</div>
+    <div id="hw_tot" style="border-radius:8px;padding:8px 14px;background:${C};color:#fff;font-size:18px;display:inline-block"></div>
+    <div style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;margin-top:10px">
+      <label class="muted">Счёт Apă Canal, лей<br><input id="hw_al" inputmode="decimal" style="width:200px"></label>
+      <label class="muted" style="flex:1;min-width:200px">Комментарий (необязательно)<br><input id="hw_n" style="width:100%"></label>
+      <button class="big" id="hw_save" style="background:${C}">Записать</button></div>
+    <p><span class="err" id="hw_err"></span><span id="hw_ok" style="color:#1f7a4d;font-weight:bold"></span></p>` : ''}
     <div id="hw_tab">Загружаю…</div></div>`;
   let D = [];
   const f3 = v => v == null ? '—' : m3f(Math.round(v * 1000) / 1000);
+  const r3 = v => Math.round(v * 1000) / 1000;
+  const prevOf = (m, h) => D.filter(x => x.month < m && x[h]).sort((a, b) => (a.month < b.month ? 1 : -1))[0];
+  const calc = () => {
+    if (!canWrite) return;
+    const m = $('#hw_m').value, row = D.find(x => x.month === m) || {}, price = row.price || 0;
+    let tot = 0, all = true;
+    [1, 2].forEach(k => {
+      const p = prevOf(m, 'h' + k), v = $('#hw_' + k).value.trim();
+      $('#hw_' + k + 'p').textContent = p ? 'прошлое: ' + f3(p['h' + k].reading) + ' (' + ym(p.month) + ')' : 'прошлых показаний нет — это будет начальное';
+      if (!v || !p) { all = false; $('#hw_' + k + 'c').innerHTML = ''; return; }
+      const u = r3(num(v) - p['h' + k].reading);
+      if (u < 0) { all = false; $('#hw_' + k + 'c').innerHTML = '<span class="err">меньше прошлого</span>'; return; }
+      tot += u;
+      $('#hw_' + k + 'c').innerHTML = `расход <b>${f3(u)} м³</b> × ${lei(price)} = <b>${lei(Math.round(u * price))} лей</b>`;
+    });
+    $('#hw_tot').innerHTML = `Цена воды: <b>${lei(price)} лей/м³</b> <a href="#tariffs" style="color:#fff;font-size:15px">(из «Изменения тарифов»)</a>` +
+      (all ? ` · Всего: <b>${f3(tot)} м³ = ${lei(Math.round(tot * price))} лей</b>` : '');
+  };
   const fill = () => {
     if (!canWrite) return;
     const m = $('#hw_m').value, row = D.find(x => x.month === m) || {};
-    const prevRow = h => { const r = D.filter(x => x.month < m && x[h]).sort((a, b) => (a.month < b.month ? 1 : -1))[0]; return r ? 'прошлое: ' + f3(r[h].reading) + ' (' + ym(r.month) + ')' : 'прошлых показаний нет'; };
-    $('#hw_1').value = row.h1 ? String(row.h1.reading).replace('.', ',') : ''; $('#hw_1p').textContent = prevRow('h1');
-    $('#hw_2').value = row.h2 ? String(row.h2.reading).replace('.', ',') : ''; $('#hw_2p').textContent = prevRow('h2');
-    $('#hw_am').value = row.bill ? String(row.bill.m3).replace('.', ',') : '';
+    [1, 2].forEach(k => { const h = row['h' + k]; $('#hw_' + k).value = h ? String(h.reading).replace('.', ',') : ''; $('#hw_d' + k).value = h ? h.read_on : isoOf(new Date()); });
     $('#hw_al').value = row.bill ? (row.bill.amount / 100).toFixed(2).replace('.', ',') : '';
     $('#hw_n').value = (row.h1 && row.h1.note) || (row.bill && row.bill.note) || '';
+    calc();
   };
   const load = async () => {
     const { data, error } = await sb.rpc('aplp_house_water', { p_months: 12 });
     if (error) return $('#hw_tab').innerHTML = `<span class="err">${esc(error.message)}</span>`;
     D = data; fill();
-    const rows = D.filter(x => x.h1 || x.h2 || x.bill || x.a1 || x.a2);
-    const df = (a, b) => { if (a == null || b == null) return '—'; const v = Math.round((a - b) * 1000) / 1000; return `<span class="${Math.abs(v) > 0.001 ? (v > 0 ? 'bad' : 'okk') : 'okk'}">${v > 0 ? '+' : ''}${m3f(v)}</span>`; };
-    $('#hw_tab').innerHTML = rows.length ? `<div style="overflow-x:auto"><table class="hwt"><tr><th>Месяц</th><th class="r">14/1 по домовому, м³</th><th class="r">14/2 по домовому, м³</th><th class="r">Всего по домовым</th>
-        <th class="r">Квартирам начислено, м³<br><span class="muted">14/1 · 14/2</span></th><th class="r">Квартирам всего</th><th class="r">Apă Canal, м³</th><th class="r">Apă Canal, лей</th>
-        <th class="r">Домовые − квартиры</th><th class="r">Apă Canal − домовые</th></tr>` + rows.map(x => {
-        const u1 = x.h1 ? x.h1.used : null, u2 = x.h2 ? x.h2.used : null, hs = u1 != null && u2 != null ? u1 + u2 : null;
-        const a1 = x.a1 ? +x.a1.m3 : 0, a2 = x.a2 ? +x.a2.m3 : 0, as = a1 + a2;
-        return `<tr><td><b>${ym(x.month)}</b></td>
-          <td class="r">${x.h1 ? f3(u1) + '<br><span class="muted">пок. ' + f3(x.h1.reading) + '</span>' : '—'}</td>
-          <td class="r">${x.h2 ? f3(u2) + '<br><span class="muted">пок. ' + f3(x.h2.reading) + '</span>' : '—'}</td>
-          <td class="r"><b>${f3(hs)}</b></td><td class="r">${f3(a1)} · ${f3(a2)}</td><td class="r"><b>${f3(as)}</b></td>
-          <td class="r">${x.bill ? f3(x.bill.m3) : '—'}</td><td class="r">${x.bill ? lei(x.bill.amount) : '—'}</td>
-          <td class="r">${df(hs, as)}</td><td class="r">${df(x.bill ? +x.bill.m3 : null, hs)}</td></tr>`; }).join('') + `</table></div>
-        <p class="muted" style="font-size:15px">Расход по домовому = показание месяца минус показание прошлого месяца (поэтому в первом месяце расхода нет). «Квартирам начислено» — вода, начисленная квартирам при оплатах в этом месяце: жильцы платят за воду не каждый месяц, поэтому сравнивайте лучше за несколько месяцев вместе. Красным — потребили больше, чем начислили квартирам (или Apă Canal насчитал больше, чем показал домовой счётчик).</p>`
+    const rows = D.filter(x => x.h1 || x.h2 || x.bill);
+    $('#hw_tab').innerHTML = rows.length ? `<table class="hwt" style="background:#fff"><tr><th>Месяц</th><th class="r">Дом 14/1, м³</th><th class="r">Дом 14/2, м³</th><th class="r">Всего, м³</th><th class="r">Цена, лей/м³</th>
+        <th class="r">По счётчикам, лей</th><th class="r">Счёт Apă Canal, лей</th><th class="r">Разница, лей</th><th class="r">Квартирам начислено, м³</th></tr>` + rows.map(x => {
+        const u1 = x.h1 ? x.h1.used : null, u2 = x.h2 ? x.h2.used : null, hs = u1 != null && u2 != null ? r3(u1 + u2) : null;
+        const calcL = hs != null ? Math.round(hs * x.price) : null, bill = x.bill ? x.bill.amount : null;
+        const dif = calcL != null && bill != null ? bill - calcL : null;
+        const cell = (h, u) => h ? (u != null ? '<b>' + f3(u) + '</b>' : '<span class="muted">начальное</span>') + '<br><span class="muted">пок. ' + f3(h.reading) + ' · ' + d2(h.read_on) + '</span>' : '—';
+        return `<tr><td><b>${ym(x.month)}</b></td><td class="r">${cell(x.h1, u1)}</td><td class="r">${cell(x.h2, u2)}</td><td class="r"><b>${f3(hs)}</b></td>
+          <td class="r">${lei(x.price || 0)}</td><td class="r"><b>${calcL != null ? lei(calcL) : '—'}</b></td><td class="r"><b>${bill != null ? lei(bill) : '—'}</b></td>
+          <td class="r">${dif == null ? '—' : `<span class="${dif > 0 ? 'bad' : 'okk'}">${dif > 0 ? '+' : dif < 0 ? '−' : ''}${lei(Math.abs(dif))}</span>`}</td>
+          <td class="r">${x.apts != null ? f3(+x.apts) : '—'}</td></tr>`; }).join('') + `</table>
+        <p class="muted" style="font-size:15px">Расход = показание месяца минус показание прошлого месяца. «По счётчикам» = расход × цена воды из тарифов. «Разница» = счёт Apă Canal минус расчёт по счётчикам: красным — Apă Canal выставил больше. «Квартирам начислено» — вода, начисленная квартирам при оплатах в этом месяце (для сравнения; жильцы платят за воду не каждый месяц).</p>`
       : '<p class="muted">Пока ничего не внесено.</p>';
   };
   if (canWrite) {
     $('#hw_m').onchange = fill;
+    [1, 2].forEach(k => $('#hw_' + k).oninput = calc);
     $('#hw_save').onclick = async () => {
       $('#hw_err').textContent = ''; $('#hw_ok').textContent = '';
       const m = $('#hw_m').value; if (!m) return $('#hw_err').textContent = 'Выберите месяц';
-      const v1 = $('#hw_1').value.trim(), v2 = $('#hw_2').value.trim(), am = $('#hw_am').value.trim(), al = $('#hw_al').value.trim();
-      if (!v1 && !v2 && !am && !al) return $('#hw_err').textContent = 'Нечего записывать';
-      if (!!am !== !!al) return $('#hw_err').textContent = 'Для Apă Canal укажите и м³, и сумму';
+      const v1 = $('#hw_1').value.trim(), v2 = $('#hw_2').value.trim(), al = $('#hw_al').value.trim();
+      if (!v1 && !v2 && !al) return $('#hw_err').textContent = 'Нечего записывать';
       $('#hw_save').disabled = true;
       const note = $('#hw_n').value;
-      for (const [h, v] of [['14/1', v1], ['14/2', v2]]) if (v) {
-        const { error: e } = await sb.rpc('aplp_house_water_save', { p_house: h, p_month: m + '-01', p_reading: num(v), p_read_on: $('#hw_d').value, p_note: note });
+      for (const [k, h, v] of [[1, '14/1', v1], [2, '14/2', v2]]) if (v) {
+        const { error: e } = await sb.rpc('aplp_house_water_save', { p_house: h, p_month: m + '-01', p_reading: num(v), p_read_on: $('#hw_d' + k).value, p_note: note });
         if (e) { $('#hw_save').disabled = false; return $('#hw_err').textContent = 'Дом ' + h + ': ' + e.message; } }
-      if (am) { const { error: e } = await sb.rpc('aplp_apa_bill_save', { p_month: m + '-01', p_m3: num(am), p_amount: Math.round(num(al) * 100), p_note: note });
+      if (al) { const { error: e } = await sb.rpc('aplp_apa_bill_save', { p_month: m + '-01', p_m3: null, p_amount: Math.round(num(al) * 100), p_note: note });
         if (e) { $('#hw_save').disabled = false; return $('#hw_err').textContent = 'Apă Canal: ' + e.message; } }
       $('#hw_save').disabled = false; $('#hw_ok').textContent = '✓ Записано'; load();
     };
