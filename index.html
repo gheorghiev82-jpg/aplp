@@ -100,6 +100,13 @@
   .tile .tt2 { display:flex; flex-direction:column; gap:6px; } .tile .tt2 b { font-size:20px; } .tile .tt2 span { color:var(--muted); font-size:15px; } .tile .tt2 i { font-style:normal; font-weight:bold; font-size:15px; margin-top:auto; }
   .bi.wrap .bro, .bi.wrap .bru { display:block; } .bi.wrap .bsep { display:none; }
   .rcwrap.measure .rc { width:210mm; max-width:none; font-size:13pt; }
+  .tasks { background:#fff; border:3px solid #f59e0b; border-radius:14px; padding:14px 16px; margin-bottom:16px; }
+  .tasks h2 { margin:0 0 8px; font-size:22px; } .tasks.ok { border-color:#22c55e; }
+  .task { display:flex; flex-wrap:wrap; gap:8px 12px; align-items:center; padding:10px 0; border-top:1px solid #eee; font-size:18px; }
+  .task:first-of-type { border-top:0; } .task .tx { flex:1 1 320px; } .task .tx small { display:block; color:var(--muted); font-size:15px; }
+  .task button, .task a.tb { font-size:17px; padding:9px 14px; border-radius:10px; border:1px solid #1a56b8; background:#fff; color:#1a56b8; cursor:pointer; text-decoration:none; }
+  .task button.go, .task a.tb.go { background:#1a56b8; color:#fff; }
+  .hwt td, .hwt th { font-size:15px; } .hwt .bad { color:#c62828; font-weight:bold; } .hwt .okk { color:#1f7a4d; }
   @page { size:A4 portrait; margin:0; }
   .balwrap { display:flex; gap:12px; align-items:flex-start; } .balmain { flex:1; min-width:0; }
   .ballist { width:200px; flex:none; position:sticky; top:8px; max-height:90vh; overflow:auto; }
@@ -405,7 +412,7 @@ async function showPay(c) {
     if (rd) Object.assign(r, { adv_after: rd.adv_after, surplus: rd.surplus });
     const wo = rd ? rd.writeoff || 0 : 0;
     const months = Math.max(0, Math.round(num($('#months').value)));
-    showReceipt(c, r, { wo, ahead: Math.max(0, months - unpaid) * fee, months, fee, info,
+    showReceipt(c, r, { wo, pid: r.payment_id, ahead: Math.max(0, months - unpaid) * fee, months, fee, info,
       readings: [...document.querySelectorAll('.rd')].map(i => ({ label: info.meters.find(m => m.id === +i.dataset.id)?.label || '', value: i.value !== '' ? num(i.value) : num(i.dataset.last) })) });
   };
 }
@@ -498,8 +505,50 @@ function showReceipt(c, r, x) {
   </div>`;
   setTimeout(() => fitBi(app), 0);
   app.innerHTML = `<div class="rcwrap">${one}${one}</div>
-  <p class="noprint" style="text-align:center"><button class="big" onclick="window.print()">Печать</button>
-    <a href="#apt=${encodeURIComponent(c.apt)}" style="margin-left:12px">К карточке</a></p>`;
+  <p class="noprint" style="text-align:center;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;align-items:center"><button class="big" id="rc_print">🖨 Печать</button>
+    ${x.pid ? '<button class="big green" id="rc_share">📤 Отправить картинкой (Telegram)</button>' : ''}
+    <a href="#apt=${encodeURIComponent(c.apt)}">К карточке</a></p><p class="noprint" id="rc_msg" style="text-align:center;font-size:18px"></p>`;
+  $('#rc_print').onclick = async () => { if (x.pid) await sb.rpc('aplp_receipt_mark', { p_payment: x.pid, p_action: 'print' }); window.print(); };
+  if ($('#rc_share')) $('#rc_share').onclick = () => shareReceipt(x.pid, c.apt, $('#rc_share'));
+}
+
+// квитанция картинкой: на телефоне откроется меню «Поделиться» (выбрать Telegram), на компьютере картинка скачается
+async function shareReceipt(pid, apt, btn) {
+  const old = btn.textContent; btn.disabled = true; btn.textContent = '⏳ Готовлю картинку…';
+  const msg = $('#rc_msg');
+  try {
+    const h2p = await loadPdfLib();
+    const el = document.querySelector('.rcwrap .rc');
+    const canvas = await h2p().set({ margin: 0, html2canvas: { scale: 2, backgroundColor: '#ffffff' }, jsPDF: { unit: 'mm', format: 'a4' } }).from(el).toCanvas().get('canvas');
+    const blob = await new Promise(ok => canvas.toBlob(ok, 'image/png'));
+    const file = new File([blob], 'kvitantsiya_kv' + String(apt).replace(/[^0-9a-zA-Z]/g, '') + '.png', { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try { await navigator.share({ files: [file], title: 'Квитанция, кв. ' + apt }); }
+      catch (e) { if (e && e.name === 'AbortError') { btn.disabled = false; btn.textContent = old; return; } throw e; }
+      msg.innerHTML = '<b style="color:#1f7a4d">✓ Квитанция отправлена картинкой.</b> Бумажную копию для папки распечатайте позже — напоминание будет на главной.';
+    } else {
+      const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
+      msg.innerHTML = '<b style="color:#1f7a4d">✓ Картинка сохранена в «Загрузки».</b> Откройте Telegram и отправьте её жильцу.';
+    }
+    await sb.rpc('aplp_receipt_mark', { p_payment: pid, p_action: 'send' });
+  } catch (e) { msg.innerHTML = '<span class="err">Не получилось: ' + esc(e.message || String(e)) + '</span>'; }
+  btn.disabled = false; btn.textContent = old;
+}
+
+// квитанция по номеру оплаты (из задач на главной)
+async function showReceiptById(apt, pid) {
+  app.innerHTML = '<div class="box">Загружаю квитанцию…</div>';
+  const [{ data: c, error: e0 }, { data: r, error: e1 }, { data: info, error: e2 }, { data: d, error: e3 }] = await Promise.all([
+    sb.rpc('aplp_card', { p_apt: apt }), sb.rpc('aplp_receipt_data', { p_payment: pid }), sb.rpc('aplp_pay_info', { p_apt: apt }), sb.rpc('aplp_card_more', { p_apt: apt })]);
+  const er = e0 || e1 || e2 || e3;
+  if (er || !c || !r) return app.innerHTML = `<div class="box err">Ошибка: ${esc(er ? er.message : 'оплата не найдена')}</div>`;
+  if (!d.last_pay || d.last_pay.id !== pid) return app.innerHTML = `<div class="box"><h2 style="margin-top:0">Кв. ${esc(apt)}: после этой оплаты была ещё одна</h2>
+    <p style="font-size:18px">Квитанция по старой оплате покажет неверный долг и аванс, поэтому программа её не печатает. Распечатайте квитанцию по последней оплате в карточке квартиры, а эту задачу отметьте выполненной.</p>
+    <p style="display:flex;gap:10px;flex-wrap:wrap"><a class="big" style="text-decoration:none" href="#apt=${encodeURIComponent(apt)}">Открыть карточку</a>
+    <button class="big green" id="rc_done">✓ Отметить: квитанция выдана</button> <a href="#home">На главную</a></p></div>`,
+    $('#rc_done').onclick = async () => { await sb.rpc('aplp_receipt_mark', { p_payment: pid, p_action: 'mark' }); location.hash = 'home'; };
+  const before = Object.assign({}, c, { balance: r.balance - r.amount + r.water, advance: (r.adv_after || 0) - (r.surplus || 0) + (r.writeoff || 0) });
+  showReceipt(before, r, { wo: r.writeoff || 0, ahead: 0, months: r.months, fee: info.fee, info, readings: r.readings, pid });
 }
 
 // ---------- касса ----------
@@ -614,15 +663,115 @@ const TILES = [
   { t: 'Карточка квартиры', d: 'оплаты, вода, долги, квитанция', c: '#1a56b8', i: '🏠', h: 'list' },
   { t: 'Оплаты и касса', d: 'все оплаты за день или период, счётчик купюр, закрытие кассы, сторно', c: '#1f7a4d', i: '💵', h: 'cash' },
   { t: 'Изменения тарифов', d: 'цены по периодам', c: '#6f42c1', i: '🏷️', h: 'tariffs' },
-  { t: 'Показания счётчиков воды', d: 'внести до оплаты', c: '#0891b2', i: '💧', h: 'readings' },
+  { t: 'Показания счётчиков воды', d: 'квартиры, домовые счётчики 14/1 и 14/2, платёжка Apă Canal', c: '#0891b2', i: '💧', h: 'readings' },
   { t: 'Дополнительные сборы', d: 'разовый сбор со всех квартир', c: '#be185d', i: '✉️', h: 'extra' },
   { t: 'Архив за месяц', d: 'ведомость всех квартир: начало, вода, оплаты, конец — печать и PDF', c: '#475569', i: '🖨️', h: 'archive' },
   { t: 'Баланс / Бухгалтерия', d: 'приход и расход ассоциации', c: '#d9a400', i: '⚖️', h: 'balance' },
   { t: 'Сбор отчётов', d: 'должники, плательщики, авансы, вода', c: '#7b8794', i: '📊', h: 'reports' }];
 function showHome() {
-  app.innerHTML = `<div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
+  app.innerHTML = `<div id="tasks"></div><div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
       <span class="ti" style="background:${x.c}">${x.i}</span><span class="tt2"><b>${x.t}</b><span>${x.d}</span>
       <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div>`;
+  drawTasks();
+}
+
+// ---------- задачи на главной ----------
+async function drawTasks() {
+  const box = $('#tasks'); if (!box) return;
+  const { data: t, error } = await sb.rpc('aplp_tasks');
+  if (!$('#tasks')) return;
+  if (error) return box.innerHTML = `<div class="tasks"><span class="err">Задачи не загрузились: ${esc(error.message)}</span></div>`;
+  const can = ME && ['owner', 'cashier'].includes(ME.role);
+  const pm = ym(t.prev);
+  const items = [];
+  t.receipts.forEach(r => items.push(`<div class="task"><span class="tx">🧾 <b>Квитанция не распечатана</b> — кв. ${esc(r.apt)}, ${lei(r.amount)} лей
+      <small>оплата ${esc(r.at)}${r.by ? ' · принял(а) ' + esc(r.by) : ''}${r.sent ? ' · ✓ отправлена картинкой' : ''} · бумажной копии для папки ещё нет</small></span>
+      ${can ? `<a class="tb go" href="#rc=${r.id}&apt=${encodeURIComponent(r.apt)}">Открыть и распечатать</a><button data-mark="${r.id}">Уже распечатана</button>` : ''}</div>`));
+  if (t.house.length) items.push(`<div class="task"><span class="tx">💧 <b>Внесите показания домовых счётчиков за ${pm}</b><small>не внесено: дом ${t.house.join(', дом ')}</small></span>
+      <a class="tb go" href="#housewater">Внести</a></div>`);
+  if (!t.bill) items.push(`<div class="task"><span class="tx">📄 <b>Внесите платёжку Apă Canal за ${pm}</b><small>сколько м³ и сколько лей начислил Apă Canal по обоим домам</small></span>
+      <a class="tb go" href="#housewater">Внести</a></div>`);
+  if (!t.archive) items.push(`<div class="task"><span class="tx">🖨 <b>Распечатайте «Архив за ${pm}» и вложите в папку</b><small>раз в месяц, после окончания месяца</small></span>
+      <a class="tb" href="#archive=${t.prev}">Открыть архив</a>${can ? `<button class="go" data-arch="${t.prev}">✓ Сделано</button>` : ''}</div>`);
+  box.innerHTML = items.length ? `<div class="tasks"><h2>📌 Задачи (${items.length})</h2>${items.join('')}</div>`
+    : '<div class="tasks ok"><h2 style="margin:0">✓ Задач нет — всё сделано</h2></div>';
+  box.querySelectorAll('[data-mark]').forEach(b => b.onclick = async () => {
+    if (!confirm('Квитанция по этой оплате уже распечатана и лежит в папке?')) return;
+    b.disabled = true; const { error: e } = await sb.rpc('aplp_receipt_mark', { p_payment: +b.dataset.mark, p_action: 'mark' });
+    if (e) { b.disabled = false; return alert(e.message); } drawTasks(); });
+  box.querySelectorAll('[data-arch]').forEach(b => b.onclick = async () => {
+    b.disabled = true; const { error: e } = await sb.rpc('aplp_task_done', { p_kind: 'archive_print', p_month: b.dataset.arch + '-01' });
+    if (e) { b.disabled = false; return alert(e.message); } drawTasks(); });
+}
+
+// ---------- домовые счётчики и Apă Canal ----------
+async function drawHouseWater(box) {
+  const canWrite = ME && ['owner', 'cashier'].includes(ME.role);
+  const prev = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return isoOf(d).slice(0, 7); })();
+  box.innerHTML = `<div class="box pay" id="hw"><h2 style="margin-top:0">🏢 Домовые счётчики и платёжка Apă Canal</h2>
+    <p class="muted">Раз в месяц: показания главных счётчиков домов 14/1 и 14/2 и платёжка Apă Canal (одна на оба дома). Ниже — сравнение по месяцам.</p>
+    ${canWrite ? `<label>За какой месяц</label><input type="month" id="hw_m" value="${prev}" style="width:220px">
+    <div style="display:flex;gap:16px;flex-wrap:wrap">
+      <div><label>Дом 14/1 — показание, м³</label><input id="hw_1" inputmode="decimal" style="width:200px"><div class="muted" id="hw_1p"></div></div>
+      <div><label>Дом 14/2 — показание, м³</label><input id="hw_2" inputmode="decimal" style="width:200px"><div class="muted" id="hw_2p"></div></div>
+      <div><label>Дата снятия</label><input type="date" id="hw_d" value="${isoOf(new Date())}" style="width:200px"></div></div>
+    <div style="display:flex;gap:16px;flex-wrap:wrap">
+      <div><label>Apă Canal начислил, м³</label><input id="hw_am" inputmode="decimal" style="width:200px"></div>
+      <div><label>Apă Canal, сумма к оплате, лей</label><input id="hw_al" inputmode="decimal" style="width:200px"></div></div>
+    <label>Комментарий (необязательно)</label><input id="hw_n" style="width:100%">
+    <p><button class="big green" id="hw_save">Записать</button> <span class="err" id="hw_err"></span><span id="hw_ok" style="color:#1f7a4d;font-weight:bold"></span></p>` : ''}
+    <div id="hw_tab">Загружаю…</div></div>`;
+  let D = [];
+  const f3 = v => v == null ? '—' : m3f(Math.round(v * 1000) / 1000);
+  const fill = () => {
+    if (!canWrite) return;
+    const m = $('#hw_m').value, row = D.find(x => x.month === m) || {};
+    const prevRow = h => { const r = D.filter(x => x.month < m && x[h]).sort((a, b) => (a.month < b.month ? 1 : -1))[0]; return r ? 'прошлое: ' + f3(r[h].reading) + ' (' + ym(r.month) + ')' : 'прошлых показаний нет'; };
+    $('#hw_1').value = row.h1 ? String(row.h1.reading).replace('.', ',') : ''; $('#hw_1p').textContent = prevRow('h1');
+    $('#hw_2').value = row.h2 ? String(row.h2.reading).replace('.', ',') : ''; $('#hw_2p').textContent = prevRow('h2');
+    $('#hw_am').value = row.bill ? String(row.bill.m3).replace('.', ',') : '';
+    $('#hw_al').value = row.bill ? (row.bill.amount / 100).toFixed(2).replace('.', ',') : '';
+    $('#hw_n').value = (row.h1 && row.h1.note) || (row.bill && row.bill.note) || '';
+  };
+  const load = async () => {
+    const { data, error } = await sb.rpc('aplp_house_water', { p_months: 12 });
+    if (error) return $('#hw_tab').innerHTML = `<span class="err">${esc(error.message)}</span>`;
+    D = data; fill();
+    const rows = D.filter(x => x.h1 || x.h2 || x.bill || x.a1 || x.a2);
+    const df = (a, b) => { if (a == null || b == null) return '—'; const v = Math.round((a - b) * 1000) / 1000; return `<span class="${Math.abs(v) > 0.001 ? (v > 0 ? 'bad' : 'okk') : 'okk'}">${v > 0 ? '+' : ''}${m3f(v)}</span>`; };
+    $('#hw_tab').innerHTML = rows.length ? `<div style="overflow-x:auto"><table class="hwt"><tr><th>Месяц</th><th class="r">14/1 по домовому, м³</th><th class="r">14/2 по домовому, м³</th><th class="r">Всего по домовым</th>
+        <th class="r">Квартирам начислено, м³<br><span class="muted">14/1 · 14/2</span></th><th class="r">Квартирам всего</th><th class="r">Apă Canal, м³</th><th class="r">Apă Canal, лей</th>
+        <th class="r">Домовые − квартиры</th><th class="r">Apă Canal − домовые</th></tr>` + rows.map(x => {
+        const u1 = x.h1 ? x.h1.used : null, u2 = x.h2 ? x.h2.used : null, hs = u1 != null && u2 != null ? u1 + u2 : null;
+        const a1 = x.a1 ? +x.a1.m3 : 0, a2 = x.a2 ? +x.a2.m3 : 0, as = a1 + a2;
+        return `<tr><td><b>${ym(x.month)}</b></td>
+          <td class="r">${x.h1 ? f3(u1) + '<br><span class="muted">пок. ' + f3(x.h1.reading) + '</span>' : '—'}</td>
+          <td class="r">${x.h2 ? f3(u2) + '<br><span class="muted">пок. ' + f3(x.h2.reading) + '</span>' : '—'}</td>
+          <td class="r"><b>${f3(hs)}</b></td><td class="r">${f3(a1)} · ${f3(a2)}</td><td class="r"><b>${f3(as)}</b></td>
+          <td class="r">${x.bill ? f3(x.bill.m3) : '—'}</td><td class="r">${x.bill ? lei(x.bill.amount) : '—'}</td>
+          <td class="r">${df(hs, as)}</td><td class="r">${df(x.bill ? +x.bill.m3 : null, hs)}</td></tr>`; }).join('') + `</table></div>
+        <p class="muted" style="font-size:15px">Расход по домовому = показание месяца минус показание прошлого месяца (поэтому в первом месяце расхода нет). «Квартирам начислено» — вода, начисленная квартирам при оплатах в этом месяце: жильцы платят за воду не каждый месяц, поэтому сравнивайте лучше за несколько месяцев вместе. Красным — потребили больше, чем начислили квартирам (или Apă Canal насчитал больше, чем показал домовой счётчик).</p>`
+      : '<p class="muted">Пока ничего не внесено.</p>';
+  };
+  if (canWrite) {
+    $('#hw_m').onchange = fill;
+    $('#hw_save').onclick = async () => {
+      $('#hw_err').textContent = ''; $('#hw_ok').textContent = '';
+      const m = $('#hw_m').value; if (!m) return $('#hw_err').textContent = 'Выберите месяц';
+      const v1 = $('#hw_1').value.trim(), v2 = $('#hw_2').value.trim(), am = $('#hw_am').value.trim(), al = $('#hw_al').value.trim();
+      if (!v1 && !v2 && !am && !al) return $('#hw_err').textContent = 'Нечего записывать';
+      if (!!am !== !!al) return $('#hw_err').textContent = 'Для Apă Canal укажите и м³, и сумму';
+      $('#hw_save').disabled = true;
+      const note = $('#hw_n').value;
+      for (const [h, v] of [['14/1', v1], ['14/2', v2]]) if (v) {
+        const { error: e } = await sb.rpc('aplp_house_water_save', { p_house: h, p_month: m + '-01', p_reading: num(v), p_read_on: $('#hw_d').value, p_note: note });
+        if (e) { $('#hw_save').disabled = false; return $('#hw_err').textContent = 'Дом ' + h + ': ' + e.message; } }
+      if (am) { const { error: e } = await sb.rpc('aplp_apa_bill_save', { p_month: m + '-01', p_m3: num(am), p_amount: Math.round(num(al) * 100), p_note: note });
+        if (e) { $('#hw_save').disabled = false; return $('#hw_err').textContent = 'Apă Canal: ' + e.message; } }
+      $('#hw_save').disabled = false; $('#hw_ok').textContent = '✓ Записано'; load();
+    };
+  }
+  load();
 }
 
 // ---------- баланс ----------
@@ -973,7 +1122,7 @@ async function cardTiles(c, box) {
     const [{ data: r, error: e1 }, { data: info, error: e2 }] = await Promise.all([sb.rpc('aplp_receipt_data', { p_payment: lp.id }), sb.rpc('aplp_pay_info', { p_apt: c.apt })]);
     if (e1 || e2) return alert((e1 || e2).message);
     const before = Object.assign({}, c, { balance: r.balance - r.amount + r.water, advance: (r.adv_after || 0) - (r.surplus || 0) + (r.writeoff || 0) });
-    showReceipt(before, r, { wo: r.writeoff || 0, ahead: 0, months: r.months, fee: info.fee, info, readings: r.readings });
+    showReceipt(before, r, { wo: r.writeoff || 0, ahead: 0, months: r.months, fee: info.fee, info, readings: r.readings, pid: lp.id });
   };
   // правка плиток
   const form = (k, html, save) => {
@@ -1102,7 +1251,7 @@ async function drawShared(box) {
 }
 
 // ---------- показания счётчиков до оплаты ----------
-async function showReadings(apt) {
+async function showReadings(apt, house) {
   apt = apt || '';
   const owner = ME && ME.role === 'owner';
   const canWrite = ME && ['owner', 'cashier'].includes(ME.role);
@@ -1110,6 +1259,7 @@ async function showReadings(apt) {
       <p class="muted">Жилец сообщил показание заранее — запишите его здесь. При оплате оно само подставится в окно оплаты.</p>
       <label>Номер квартиры</label><input id="r_apt" class="must" value="${esc(apt)}" style="width:140px" autocomplete="off">
       <div id="r_form"></div></div>
+    <div id="r_house"></div>
     <div id="r_shared"></div>
     <div class="box"><h3 style="margin-top:0">Ожидают оплаты <span id="r_cnt" class="muted"></span></h3>
       <input id="r_q" placeholder="Поиск: кв. или фамилия" style="width:100%;font-size:17px;padding:8px;margin-bottom:8px"><div id="r_pend">Загружаю…</div></div>
@@ -1204,6 +1354,8 @@ async function showReadings(apt) {
   $('#r_apt').onchange = () => { history.replaceState(null, '', '#readings=' + encodeURIComponent($('#r_apt').value.trim())); loadApt(); };
   $('#r_apt').onkeydown = e => { if (e.key === 'Enter') $('#r_apt').onchange(); };
   loadLists(); if (apt) loadApt(); drawShared($('#r_shared'));
+  await drawHouseWater($('#r_house'));
+  if (house) $('#hw').scrollIntoView({ behavior: 'smooth' });
 }
 
 // ---------- тарифы ----------
@@ -1408,6 +1560,8 @@ async function route() {
   if (p.has('reports')) return showReports(p.get('reports'), p.get('arg'));
   if (p.has('archive')) return showArchive(p.get('archive'), p.get('f'));
   if (p.has('readings')) return showReadings(p.get('readings'));
+  if (p.has('housewater')) return showReadings('', true);
+  if (p.has('rc')) return showReceiptById(p.get('apt'), +p.get('rc'));
   if (p.has('cash')) return showCash(p.get('cash'), p.get('to'), p.get('apt'));
   if (p.has('journal')) return showCash(p.get('journal'), p.get('to'), p.get('apt'));
   if (p.has('list')) return showList();
