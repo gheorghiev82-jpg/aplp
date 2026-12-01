@@ -106,6 +106,7 @@
   .task:first-of-type { border-top:0; } .task .tx { flex:1 1 320px; } .task .tx small { display:block; color:var(--muted); font-size:15px; }
   .task button, .task a.tb { font-size:17px; padding:9px 14px; border-radius:10px; border:1px solid #1a56b8; background:#fff; color:#1a56b8; cursor:pointer; text-decoration:none; }
   .task button.go, .task a.tb.go { background:#1a56b8; color:#fff; }
+  @media (min-width:1000px) { main:has(.homewrap) { max-width:1280px; } .homewrap { display:grid; grid-template-columns:330px 1fr; gap:16px; align-items:start; } .homewrap .tasks { position:sticky; top:12px; margin-bottom:0; } .homewrap .task { flex-direction:column; align-items:stretch; } .homewrap .task .tx { flex:none; } .homewrap .task a.tb, .homewrap .task button { text-align:center; } }
   .hwt td, .hwt th { font-size:15px; } .hwt .bad { color:#c62828; font-weight:bold; } .hwt .okk { color:#1f7a4d; }
   @page { size:A4 portrait; margin:0; }
   .balwrap { display:flex; gap:12px; align-items:flex-start; } .balmain { flex:1; min-width:0; }
@@ -669,9 +670,9 @@ const TILES = [
   { t: 'Баланс / Бухгалтерия', d: 'приход и расход ассоциации', c: '#d9a400', i: '⚖️', h: 'balance' },
   { t: 'Сбор отчётов', d: 'должники, плательщики, авансы, вода', c: '#7b8794', i: '📊', h: 'reports' }];
 function showHome() {
-  app.innerHTML = `<div id="tasks"></div><div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
+  app.innerHTML = `<div class="homewrap"><div id="tasks"></div><div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
       <span class="ti" style="background:${x.c}">${x.i}</span><span class="tt2"><b>${x.t}</b><span>${x.d}</span>
-      <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div>`;
+      <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div></div>`;
   drawTasks();
 }
 
