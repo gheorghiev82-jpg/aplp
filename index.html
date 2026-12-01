@@ -1107,9 +1107,9 @@ async function cardTiles(c, box) {
   const tgList = [];
   [['Собственник', own], ['Доверенное лицо', tr], ['Съёмщик', ten], ['Родственник', rel]].forEach(([role, p]) =>
     String(p.phone || '').split(/[,;]| и /).forEach(ph => { const n = tgNum(ph); if (n && !tgList.some(z => z.n === n)) tgList.push({ role, name: p.name || '', ph: ph.trim(), n }); }));
-  const tgText = k => { const s = advOf(c), L = debtLbl(c), hi = 'Здравствуйте! Ассоциация APLP 51/301, кв. ' + c.apt + '.';
-    if (k === 'state') return hi + (s.debt >= 1 ? ' ' + L.t + ': ' + lei(s.debt) + ' лей.' : ' Долга нет.') + (s.adv >= 1 ? ' Аванс: ' + lei(s.adv) + ' лей.' : '') +
-      (c.balance < -0.4 ? ' К оплате: ' + lei(-c.balance) + ' лей.' : '') + ' Спасибо!';
+  const tgText = k => { const hi = 'Здравствуйте! Ассоциация APLP 51/301, кв. ' + c.apt + '.';
+    if (k === 'state') return hi + (c.balance < -0.4 ? ' Сумма к оплате: ' + lei(-c.balance) + ' лей.' + (c.paid_through ? ' Взносы оплачены по ' + ruYm(c.paid_through.slice(0, 7)).toLowerCase() + '.' : '')
+      : c.balance > 0.4 ? ' Долга нет, оплачено вперёд: ' + lei(c.balance) + ' лей.' : ' Долга нет.') + ' Спасибо!';
     if (k === 'water') return hi + ' Напоминаем: пожалуйста, передайте показания счётчика воды. Спасибо!';
     return hi + ' '; };
   const tgTile = canNote ? `<div class="ctile wide"><div class="ck">✈️ Написать в Telegram</div>
