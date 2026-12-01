@@ -712,8 +712,8 @@ async function drawHouseWater(box) {
   const C = '#7c3aed';
   const houseIn = (k, h) => `<div style="border:1px solid #c4b5fd;border-radius:10px;padding:10px 14px;background:#fff;flex:1 1 260px">
       <div style="font-size:19px;font-weight:bold;color:${C};margin-bottom:4px">Дом ${h}</div>
-      <label class="muted">Показание главного счётчика, м³<br><input id="hw_${k}" inputmode="decimal" style="width:200px"></label>
-      <label class="muted">Дата снятия<br><input type="date" id="hw_d${k}" value="${isoOf(new Date())}" max="${isoOf(new Date())}" style="width:200px"></label>
+      <label class="muted" style="display:block;margin-top:6px">Показание главного счётчика, м³<br><input id="hw_${k}" inputmode="decimal" style="width:200px"></label>
+      <label class="muted" style="display:block;margin-top:6px">Дата снятия<br><input type="date" id="hw_d${k}" value="${isoOf(new Date())}" max="${isoOf(new Date())}" style="width:200px"></label>
       <div class="muted" id="hw_${k}p" style="margin-top:6px"></div><div id="hw_${k}c" style="font-size:18px;margin-top:2px"></div></div>`;
   box.innerHTML = `<div class="box" id="hw" style="border:2px solid ${C};background:#f7f3ff">
     <h3 style="margin-top:0;color:${C}">🏢 Главные счётчики домов и счёт Apă Canal</h3>
