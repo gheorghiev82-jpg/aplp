@@ -461,7 +461,8 @@ window.addEventListener('beforeprint', () => {
   const w = document.querySelector('.rcwrap'); if (!w) return;
   w.classList.add('measure'); fitBi(w);
   w.querySelectorAll('.rc').forEach(rc => { const kids = [...rc.children]; let z = 1; kids.forEach(k => k.style.zoom = '');
-    while (rc.scrollHeight > rc.clientHeight - 6 && z > 0.5) { z = Math.round((z - 0.02) * 100) / 100; kids.forEach(k => k.style.zoom = z); } });
+    const fits = () => { const top = rc.getBoundingClientRect().top; return Math.max(...kids.map(k => k.getBoundingClientRect().bottom)) - top <= rc.clientHeight - 18; };
+    while (!fits() && z > 0.5) { z = Math.round((z - 0.02) * 100) / 100; kids.forEach(k => k.style.zoom = z); } });
   w.classList.remove('measure');
 });
 window.addEventListener('afterprint', () => document.querySelectorAll('.rcwrap .rc > *').forEach(k => k.style.zoom = ''));
