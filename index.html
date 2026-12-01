@@ -690,7 +690,7 @@ async function drawTasks() {
       ${can ? `<a class="tb go" href="#rc=${r.id}&apt=${encodeURIComponent(r.apt)}">Открыть и распечатать</a><button data-mark="${r.id}">Уже распечатана</button>` : ''}</div>`));
   if (t.house.length) items.push(`<div class="task"><span class="tx">💧 <b>Внести показания главных счётчиков воды</b><small>за ${pm}</small></span>
       <a class="tb go" href="#housewater">Внести</a></div>`);
-  if (!t.bill) items.push(`<div class="task"><span class="tx">📄 <b>Внесите платёжку Apă Canal за ${pm}</b><small>сколько м³ и сколько лей начислил Apă Canal по обоим домам</small></span>
+  if (!t.bill) items.push(`<div class="task"><span class="tx">📄 <b>Внесите платёжку Apă Canal за ${pm}</b><small>сумма счёта Apă Canal за оба дома</small></span>
       <a class="tb go" href="#housewater">Внести</a></div>`);
   if (!t.archive) items.push(`<div class="task"><span class="tx">🖨 <b>Распечатайте «Архив за ${pm}» и вложите в папку</b><small>раз в месяц, после окончания месяца</small></span>
       <a class="tb" href="#archive=${t.prev}">Открыть архив</a>${can ? `<button class="go" data-arch="${t.prev}">✓ Сделано</button>` : ''}</div>`);
