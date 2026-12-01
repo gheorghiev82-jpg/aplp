@@ -93,6 +93,7 @@
   .tiles { display:grid; grid-template-columns:repeat(auto-fill, minmax(260px, 1fr)); gap:16px; }
   .tile { display:flex; gap:14px; background:#fff; border:1px solid var(--b); border-top:6px solid; border-radius:12px; padding:16px; text-decoration:none; color:var(--ink); box-shadow:0 2px 6px rgba(0,0,0,.06); min-height:150px; }
   .tile.soon { opacity:.55; }
+  .chg { color:#1d4e89; }
   body:has(.tiles) { background:#1e293b; }
   @media (min-width:760px) { .tiles { grid-template-columns:repeat(3, 1fr); } .tiles .tile:first-child { grid-row:span 2; flex-direction:column; align-items:flex-start; padding:22px; } .tiles .tile:first-child .ti { flex:0 0 96px; width:96px; height:96px; font-size:48px; } .tiles .tile:first-child .tt2 { flex:1; } .tiles .tile:first-child .tt2 b { font-size:28px; } .tiles .tile:first-child .tt2 span { font-size:18px; } .tiles .tile:first-child .tt2 i { font-size:18px; } }
   .tile .ti { flex:0 0 64px; height:64px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-size:30px; }
@@ -169,11 +170,17 @@ const MONTHS = ['январь','февраль','март','апрель','ма�
 const ym = (s) => { if (!s) return '—'; const [y, m] = s.split('-'); return MONTHS[+m - 1] + ' ' + y; };
 const KIND = { owner:'Собственник', tenant:'Съёмщик', resident:'Плательщик', trustee:'Доверенное лицо', relative:'Родственник' };
 const GRADES = [
-  { max:0, t:'Добросовестный плательщик', c:'#3b7d4f', bg:'#eef7f0', bd:'#9cc9a8' },
-  { max:2, t:'Плательщик с задержкой', c:'#9a6b00', bg:'#fff8d6', bd:'#f0c419' },
+  { max:0, t:'Добросовестный плательщик', c:'#3b7d4f', bg:'#eef7f0', bd:'#9cc9a8', lbl:'просрочка до 45 дней' },
+  { max:2, t:'Плательщик с задержкой', c:'#9a6b00', bg:'#fff8d6', bd:'#f0c419', lbl:'просрочка от 45 дней до 2 мес.' },
   { max:5, t:'Нестабильный плательщик', c:'#d9534f', bg:'#fff1f0', bd:'#f1a9a7' },
   { max:11, t:'Неплательщик', c:'#c62828', bg:'#fdeeee', bd:'#e57373' },
   { max:1e9, t:'Злостный неплательщик', c:'#c62828', bg:'#fde7e7', bd:'#c62828' }];
+// дней просрочки: от конца первого неоплаченного месяца (месяц после «оплачено по»)
+const overdueDays = (pt) => { if (!pt) return null; const y = +pt.slice(0, 4), m = +pt.slice(5, 7);
+  const end = new Date(y, m + 1, 0); return Math.max(0, Math.floor((new Date() - end) / 86400000)); };
+// группа плательщика: до 45 дней просрочки — добросовестный, дальше — по числу неоплаченных месяцев
+const gradeIdx = (pt, m) => { if (m == null) return -1; const d = overdueDays(pt); if (d != null && d <= 45) return 0;
+  const i = GRADES.findIndex(g => m <= g.max); return Math.max(1, i); };
 let ME = null, LIST = null;
 const WO = {};
 
@@ -239,8 +246,14 @@ function groupLines(lines) {
 }
 // аванс отдельно: долг за период = аванс − остаток (если > 0), оплачено вперёд = остаток − аванс (если > 0)
 const advOf = (c) => { const a = c.advance || 0, b = c.balance || 0; return { adv: a, debt: Math.max(0, a - b), pre: Math.max(0, b - a), net: b }; };
-const advSum = (c) => { const s = advOf(c), out = [];
-  if (s.debt >= 1) out.push(`<span class="debt">Долг за период ${lei(s.debt)} лей</span>`);
+// до 3 неоплаченных месяцев — «Начислено за …», больше — «Долг за период»
+const perText = (c) => { const m = c.unpaid_months || 0, pt = c.paid_through; if (!m || !pt) return '';
+  const add = (s, k) => { let y = +s.slice(0, 4), mm = +s.slice(5, 7) + k; y += Math.floor((mm - 1) / 12); mm = (mm - 1) % 12 + 1; return y + '-' + String(mm).padStart(2, '0'); };
+  const f = add(pt, 1), t = add(pt, m); return f === t ? ruYm(f) : ruYm(f) + ' – ' + ruYm(t); };
+const debtLbl = (c) => { const m = c.unpaid_months, p = perText(c);
+  return m == null || m <= 3 ? { t: 'Начислено' + (p ? ' за ' + p : ''), cls: 'chg' } : { t: 'Долг за период' + (p ? ' (' + p + ')' : ''), cls: 'debt' }; };
+const advSum = (c) => { const s = advOf(c), out = [], L = debtLbl(c);
+  if (s.debt >= 1) out.push(`<span class="${L.cls}">${L.t}: ${lei(s.debt)} лей</span>`);
   if (s.pre >= 1) out.push(`<span class="adv">Оплачено вперёд ${lei(s.pre)} лей</span>`);
   if (s.adv >= 1) out.push(`<span class="adv">Аванс ${lei(s.adv)} лей</span>`);
   return out.length ? out.join(' · ') : 'Долга нет'; };
@@ -252,7 +265,7 @@ async function showCard(apt, tab) {
   const { data: c, error } = await sb.rpc('aplp_card', { p_apt: apt });
   if (error) return app.innerHTML = `<div class="box err">Ошибка: ${esc(error.message)}</div>`;
   if (!c) return app.innerHTML = `<div class="box">Квартира ${esc(apt)} не найдена. <a href="#">К списку</a></div>`;
-  const gr = c.unpaid_months == null ? null : GRADES.find(g => c.unpaid_months <= g.max);
+  const gr = gradeIdx(c.paid_through, c.unpaid_months) < 0 ? null : GRADES[gradeIdx(c.paid_through, c.unpaid_months)];
   const flags = c.flags || {};
   const canHist = ME && ['owner', 'accountant'].includes(ME.role);
   app.innerHTML = `
@@ -320,7 +333,7 @@ async function showCard(apt, tab) {
     }
   });
   html += `<tr class="tot"><td colspan="2">Итого</td><td class="r">${lei(c.charged)}</td><td class="r">${lei(c.paid)}</td></tr>
-    <tr class="tot"><td colspan="2">Долг за период</td><td class="r" colspan="2">${lei(advOf(c).debt)} лей</td></tr>
+    <tr class="tot"><td colspan="2">${debtLbl(c).t}</td><td class="r" colspan="2">${lei(advOf(c).debt)} лей</td></tr>
     ${advOf(c).pre >= 1 ? `<tr class="tot"><td colspan="2">Оплачено вперёд</td><td class="r" colspan="2">${lei(advOf(c).pre)} лей</td></tr>` : ''}
     <tr class="tot"><td colspan="2">Аванс (личные деньги жильца)</td><td class="r" colspan="2">${lei(advOf(c).adv)} лей</td></tr>
     <tr class="tot"><td colspan="2">Итого (аванс − долг)</td><td class="r" colspan="2">${c.balance < 0 ? '−' : '+'}${lei(Math.abs(c.balance))} лей</td></tr></table>`;
@@ -346,7 +359,7 @@ async function showPay(c) {
   const noMeter = !info.meters.length && info.norm;
   body.innerHTML = `<div class="pay">
     <h3 style="margin-top:0">Приём оплаты · кв. ${esc(c.apt)}</h3>
-    <div class="line"><span>Долг за период</span><b>${lei(advOf(c).debt)} лей</b></div>
+    <div class="line"><span>${debtLbl(c).t}</span><b>${lei(advOf(c).debt)} лей</b></div>
     <div class="line"><span>Аванс (личные деньги жильца)</span><b class="adv">${lei(advOf(c).adv)} лей</b></div>
     ${advOf(c).adv >= 1 && advOf(c).debt >= 1 ? `<div class="wobox" style="border:2px solid #1f7a4d;border-radius:10px;padding:10px;margin:8px 0">
       <label class="chk"><input type="checkbox" id="wo_ok"> Плательщик здесь и согласен погасить долг из аванса</label>
@@ -832,7 +845,7 @@ async function showReports(kind, arg) {
   }
   const D = REP.d, all = D.rows;
   const G = GRADES.map((g, i) => ({ ...g, min: i ? GRADES[i - 1].max + 1 : 0 }));
-  const gOf = x => x.m == null ? -1 : G.findIndex(g => x.m <= g.max);
+  const gOf = x => gradeIdx(x.pt, x.m);
   if (kind === 'groups' && arg == null) {
     const rows = G.map((g, i) => ({ g, i, list: all.filter(x => gOf(x) === i) }));
     const none = all.filter(x => gOf(x) === -1);
@@ -840,7 +853,7 @@ async function showReports(kind, arg) {
     paper.innerHTML = head('Плательщики', `По числу неоплаченных месяцев · всего квартир: ${all.length}<span class="noprint"> · нажмите на строку, чтобы открыть список</span>`, D.made) +
       `<table class="rt"><tr><th>Группа</th><th>Не оплачено</th><th class="r">Квартир</th><th class="r">Долг, лей</th></tr>` +
       rows.map(r => `<tr class="rgr" data-i="${r.i}" style="cursor:pointer"><td><span class="grade" style="color:${r.g.c};background:${r.g.bg};border-color:${r.g.bd}">${r.g.t}</span></td>
-        <td>${r.g.min == null ? 'нет данных' : r.g.max >= 1e9 ? r.g.min + ' мес. и больше' : r.g.min === r.g.max ? r.g.min + ' мес.' : r.g.min + '–' + r.g.max + ' мес.'}</td>
+        <td>${r.g.lbl ? r.g.lbl : r.g.min == null ? 'нет данных' : r.g.max >= 1e9 ? r.g.min + ' мес. и больше' : r.g.min === r.g.max ? r.g.min + ' мес.' : r.g.min + '–' + r.g.max + ' мес.'}</td>
         <td class="r"><b style="font-size:20px">${r.list.length}</b></td><td class="r">${lei(r.list.reduce((a, x) => a + Math.max(0, -x.balance), 0))}</td></tr>`).join('') + '</table>';
     paper.querySelectorAll('.rgr').forEach(tr => tr.onclick = () => { location.hash = 'reports=groups&arg=' + tr.dataset.i; });
     return;
@@ -940,7 +953,7 @@ async function cardTiles(c, box) {
         ${canNote ? '<textarea id="n_new" rows="2" placeholder="Новая заметка — сохранится с сегодняшней датой" style="width:100%;font-size:16px;margin-top:8px"></textarea><button class="nsave" id="n_save">💾 Сохранить заметку</button> <span class="err" id="n_err"></span>' : ''}
       </div></div></section>
     <section class="csect"><h3>💰 Состояние счёта</h3><div class="cgrid">
-      ${tile('balance', 'Долг за период / Аванс', `<span class="debt" style="font-size:20px">Долг ${lei(advOf(c).debt)}</span><br><span class="adv" style="font-size:20px">Аванс ${lei(advOf(c).adv)}</span>`, (advOf(c).pre >= 1 ? 'оплачено вперёд ' + lei(advOf(c).pre) + ' · ' : '') + 'итого ' + (c.balance < -0.4 ? '−' : '+') + lei(Math.abs(c.balance)) + (owner ? '<br>✎ поправка остатка с причиной' : ''))}
+      ${tile('balance', 'Начислено или долг / Аванс', `<span class="${debtLbl(c).cls}" style="font-size:20px">${debtLbl(c).t}: ${lei(advOf(c).debt)}</span><br><span class="adv" style="font-size:20px">Аванс ${lei(advOf(c).adv)}</span>`, (advOf(c).pre >= 1 ? 'оплачено вперёд ' + lei(advOf(c).pre) + ' · ' : '') + 'итого ' + (c.balance < -0.4 ? '−' : '+') + lei(Math.abs(c.balance)) + (owner ? '<br>✎ поправка остатка с причиной' : ''))}
       <div class="ctile"><div class="ck">Последняя оплата${lpD ? ' · ' + dmy(lpD.date) : d.last_sheet ? ' · ' + esc(d.last_sheet) : ''}</div><div class="cv">${lpD ? lei(lpD.amount) + ' лей' + (lpMonths ? ` <span style="font-size:16px;font-weight:normal">за ${lpMonths} мес.</span>` : '') : '—'}</div>
         <div class="cs">${useArch ? esc(la.why || '') : lp && lp.from ? 'с ' + ym(lp.from.slice(0, 7)).toLowerCase() + ' — по ' + ym(lp.to.slice(0, 7)).toLowerCase() : lp ? esc(lp.why || '') : d.last_sheet ? 'по старой таблице (в журнале оплат записи нет)' : 'оплат нет'}</div>
         ${d.last_wo && (!lpD || d.last_wo.date > lpD.date) ? `<div class="cs" style="color:#1f7a4d;font-weight:bold">Списано с аванса · ${dmy(d.last_wo.date)}<br>${esc(d.last_wo.why || '')}</div>` : ''}
