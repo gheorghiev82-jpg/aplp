@@ -692,8 +692,8 @@ function showHome() {
   const p6 = (t, l) => `<div class="p6e"><b>${t}</b><div class="g7">${l.map(p6c).join('')}</div></div>`;
   const rng = (a, b, ex = [], ins = {}) => { const o = []; for (let i = a; i <= b; i++) { if (ex.includes(i)) continue; o.push(String(i)); if (ins[i]) o.push(ins[i]); } return o; };
   const g24c = x => x === '|' ? '<span class="st" title="подъезд" style="grid-column:span 2">🚪</span>' : x === 'K' ? '<span class="kit">Кухня</span>' : x.endsWith('=') ? `<a href="#apt=${parseInt(x)}" title="кв. ${parseInt(x)} и ${parseInt(x) + 1} — объединены" style="grid-column:span 4">${parseInt(x)}+${parseInt(x) + 1}</a>` : `<a href="#apt=${encodeURIComponent(x.replace('^', ''))}" title="кв. ${x.replace('^', '')}" style="grid-column:span ${x.endsWith('^') ? 1 : 2}">${x.replace('^', '')}</a>`;
-  const fl1 = k => { const b = 203 + 17 * (k - 1); const top = rng(b + 8, b + 16, [212, 219], { 232: '232 А' }).map(x => x === '211' || x === '218' ? x + '=' : x);
-    const bot = [b, 'K', b + 1, '|', b + 2, b + 3, b + 4, b + 5, '|', b + 6, b + 7].map(String);
+  const fl1 = k => { const b = 203 + 17 * (k - 1); const top = [...rng(b + 8, b + 16, [212, 219], { 232: '232 А' }).map(x => x === '211' || x === '218' ? x + '=' : x === '232' || x === '232 А' ? x + '^' : x), String(b + 7)];
+    const bot = [b, 'K', b + 1, '|', b + 2, b + 3, b + 4, b + 5, '|', b + 6].map(String);
     return `<div class="p6e"><div class="g24">${top.map(g24c).join('')}</div><div class="g24" style="margin-top:2px">${bot.map(g24c).join('')}</div></div>`; };
   const fl2 = k => { const b = 20 * (k - 1); const top = rng(b + 9, b + 20, [73], { 38: '38А', 75: '75А' }).map(x => x === '37' || x === '38' ? x + '^' : x);
     const bot = [b + 1, 'K', b + 2, '|', b + 3, b + 4, b + 5, b + 6, '|', b + 7, 'K', b + 8].map(String);
