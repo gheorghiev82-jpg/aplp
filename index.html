@@ -170,17 +170,17 @@ const MONTHS = ['январь','февраль','март','апрель','ма�
 const ym = (s) => { if (!s) return '—'; const [y, m] = s.split('-'); return MONTHS[+m - 1] + ' ' + y; };
 const KIND = { owner:'Собственник', tenant:'Съёмщик', resident:'Плательщик', trustee:'Доверенное лицо', relative:'Родственник' };
 const GRADES = [
-  { max:0, t:'Добросовестный плательщик', c:'#3b7d4f', bg:'#eef7f0', bd:'#9cc9a8', lbl:'просрочка до 45 дней' },
-  { max:2, t:'Плательщик с задержкой', c:'#9a6b00', bg:'#fff8d6', bd:'#f0c419', lbl:'просрочка от 45 дней до 2 мес.' },
-  { max:5, t:'Нестабильный плательщик', c:'#d9534f', bg:'#fff1f0', bd:'#f1a9a7' },
-  { max:11, t:'Неплательщик', c:'#c62828', bg:'#fdeeee', bd:'#e57373' },
-  { max:1e9, t:'Злостный неплательщик', c:'#c62828', bg:'#fde7e7', bd:'#c62828' }];
+  { max:0, d:30, t:'Добросовестный плательщик', c:'#3b7d4f', bg:'#eef7f0', bd:'#9cc9a8', lbl:'просрочка до 30 дней' },
+  { max:2, d:90, t:'Плательщик с задержкой', c:'#9a6b00', bg:'#fff8d6', bd:'#f0c419', lbl:'просрочка 31–90 дней' },
+  { max:5, d:180, t:'Нестабильный плательщик', c:'#d9534f', bg:'#fff1f0', bd:'#f1a9a7', lbl:'просрочка 91–180 дней' },
+  { max:11, d:365, t:'Неплательщик', c:'#c62828', bg:'#fdeeee', bd:'#e57373', lbl:'просрочка 181–365 дней' },
+  { max:1e9, d:1e9, t:'Злостный неплательщик', c:'#c62828', bg:'#fde7e7', bd:'#c62828', lbl:'просрочка больше 365 дней' }];
 // дней просрочки: от конца первого неоплаченного месяца (месяц после «оплачено по»)
 const overdueDays = (pt) => { if (!pt) return null; const y = +pt.slice(0, 4), m = +pt.slice(5, 7);
   const end = new Date(y, m + 1, 0); return Math.max(0, Math.floor((new Date() - end) / 86400000)); };
-// группа плательщика: до 45 дней просрочки — добросовестный, дальше — по числу неоплаченных месяцев
-const gradeIdx = (pt, m) => { if (m == null) return -1; const d = overdueDays(pt); if (d != null && d <= 45) return 0;
-  const i = GRADES.findIndex(g => m <= g.max); return Math.max(1, i); };
+// группа плательщика — по дням просрочки: до 30, 31–90, 91–180, 181–365, больше 365
+const gradeIdx = (pt, m) => { if (m == null) return -1; const d = overdueDays(pt); if (d == null) return -1;
+  return GRADES.findIndex(g => d <= g.d); };
 let ME = null, LIST = null;
 const WO = {};
 
@@ -834,8 +834,8 @@ async function showReports(kind, arg) {
     const rows = G.map((g, i) => ({ g, i, list: all.filter(x => gOf(x) === i) }));
     const none = all.filter(x => gOf(x) === -1);
     if (none.length) rows.push({ g: { t: 'Нет данных об оплате', c: '#5b6577', bg: '#f2f4f7', bd: '#c9ced6', min: null }, i: -1, list: none });
-    paper.innerHTML = head('Плательщики', `По числу неоплаченных месяцев · всего квартир: ${all.length}<span class="noprint"> · нажмите на строку, чтобы открыть список</span>`, D.made) +
-      `<table class="rt"><tr><th>Группа</th><th>Не оплачено</th><th class="r">Квартир</th><th class="r">Долг, лей</th></tr>` +
+    paper.innerHTML = head('Плательщики', `По дням просрочки (от конца первого неоплаченного месяца) · всего квартир: ${all.length}<span class="noprint"> · нажмите на строку, чтобы открыть список</span>`, D.made) +
+      `<table class="rt"><tr><th>Группа</th><th>Просрочка</th><th class="r">Квартир</th><th class="r">Долг, лей</th></tr>` +
       rows.map(r => `<tr class="rgr" data-i="${r.i}" style="cursor:pointer"><td><span class="grade" style="color:${r.g.c};background:${r.g.bg};border-color:${r.g.bd}">${r.g.t}</span></td>
         <td>${r.g.lbl ? r.g.lbl : r.g.min == null ? 'нет данных' : r.g.max >= 1e9 ? r.g.min + ' мес. и больше' : r.g.min === r.g.max ? r.g.min + ' мес.' : r.g.min + '–' + r.g.max + ' мес.'}</td>
         <td class="r"><b style="font-size:20px">${r.list.length}</b></td><td class="r">${lei(r.list.reduce((a, x) => a + Math.max(0, -x.balance), 0))}</td></tr>`).join('') + '</table>';
