@@ -274,7 +274,7 @@ async function showCard(apt, tab) {
       <h2 style="margin:8px 0 4px">Квартира ${esc(c.apt)}${c.merged ? ` <span class="muted">(объединена с кв. ${esc(c.merged)})</span>` : ''} <span class="muted" style="font-size:16px;font-weight:normal">ул. Индепенденций, дом ${bld(c.apt)}</span></h2>
       ${gr ? `<span class="grade" style="color:${gr.c};background:${gr.bg};border-color:${gr.bd}">${gr.t}</span>` : '<span class="grade" style="color:#5b6577;border-color:#c9ced6">Нет данных об оплате</span>'}
       <div style="margin-top:12px" class="big-sum">${advSum(c)}</div>
-      ${advOf(c).adv >= 1 && advOf(c).debt >= 1 ? `<div class="muted">Аванс — личные деньги жильца, без него не списывается. Итого: ${c.balance < 0 ? '<b class="debt">долг ' + lei(-c.balance) + ' лей</b>' : '<b class="adv">аванс ' + lei(c.balance) + ' лей</b>'}.</div>` : ''}
+      ${advOf(c).adv >= 1 && advOf(c).debt >= 1 ? `<div class="muted">Итого: ${c.balance < 0 ? '<b class="debt">долг ' + lei(-c.balance) + ' лей</b>' : '<b class="adv">аванс ' + lei(c.balance) + ' лей</b>'}.</div>` : ''}
       <div class="muted">Оплачено по: ${ym(c.paid_through)}${c.unpaid_months ? ` · не оплачено месяцев: ${c.unpaid_months}` : ''}</div>
       ${c.info ? `<div class="info">${esc(c.info)}</div>` : ''}
       ${ME && ['owner','cashier'].includes(ME.role) ? `<p class="noprint"><button class="big green" id="paybtn">Принять оплату</button></p>` : ''}
@@ -360,11 +360,7 @@ async function showPay(c) {
   body.innerHTML = `<div class="pay">
     <h3 style="margin-top:0">Приём оплаты · кв. ${esc(c.apt)}</h3>
     <div class="line"><span>${debtLbl(c).t}</span><b>${lei(advOf(c).debt)} лей</b></div>
-    <div class="line"><span>Аванс (личные деньги жильца)</span><b class="adv">${lei(advOf(c).adv)} лей</b></div>
-    ${advOf(c).adv >= 1 && advOf(c).debt >= 1 ? `<div class="wobox" style="border:2px solid #1f7a4d;border-radius:10px;padding:10px;margin:8px 0">
-      <label class="chk"><input type="checkbox" id="wo_ok"> Плательщик здесь и согласен погасить долг из аванса</label>
-      <button class="big" id="wo_btn" style="margin-top:6px" disabled>Погасить из аванса ${lei(Math.min(advOf(c).adv, advOf(c).debt))} лей</button>
-      <div class="err" id="wo_err"></div></div>` : ''}
+    <div class="line"><span>Аванс (учитывается в оплате)</span><b class="adv">${lei(advOf(c).adv)} лей</b></div>
     <div class="line"><span>Взнос в месяц</span><b>${lei(fee)} лей</b></div>
     <div class="line"><span>Оплачено по</span><b>${ym(c.paid_through)}</b></div>
     ${info.meters.map(m => `<label>Вода: ${esc(m.label)} (прошлое ${m.last ?? '—'}${m.month ? ', ' + m.month : ''}${m.pending != null ? '; передано заранее ' + m.pending_on : ''})</label>
@@ -386,25 +382,13 @@ async function showPay(c) {
     const water = Math.round(m3 * price);
     const months = Math.max(0, Math.round(num($('#months').value)));
     const ahead = Math.max(0, months - unpaid) * fee;
-    const due = advOf(c).debt + water + ahead;
+    const due = Math.max(0, advOf(c).debt + water + ahead - advOf(c).adv);
     $('#w').textContent = lei(water) + (m3 ? ` (${m3} м³)` : '');
     $('#ahead').textContent = lei(ahead);
     $('#due').textContent = lei(due) + ' лей';
   };
   body.querySelectorAll('input').forEach(i => i.oninput = calc);
   calc();
-  if ($('#wo_ok')) {
-    $('#wo_ok').onchange = () => { $('#wo_btn').disabled = !$('#wo_ok').checked; };
-    $('#wo_btn').onclick = async () => {
-      const amt = Math.min(advOf(c).adv, advOf(c).debt);
-      $('#wo_btn').disabled = true;
-      const { error: e } = await sb.rpc('aplp_advance_writeoff', { p_apt: c.apt, p_amount: amt, p_note: payer ? 'плательщик: ' + payer : null });
-      if (e) { $('#wo_btn').disabled = false; return $('#wo_err').textContent = e.message; }
-      const { data: c2 } = await sb.rpc('aplp_card', { p_apt: c.apt });
-      WO[c.apt] = (WO[c.apt] || 0) + amt; LIST = null;
-      showPay(Object.assign(c, c2));
-    };
-  }
   $('#accept').onclick = async () => {
     const amount = Math.round(num($('#amt').value) * 100);
     if (amount <= 0) return $('#perr').textContent = 'Укажите полученную сумму';
@@ -417,7 +401,7 @@ async function showPay(c) {
     LIST = null;
     const { data: rd } = await sb.rpc('aplp_receipt_data', { p_payment: r.payment_id });
     if (rd) Object.assign(r, { adv_after: rd.adv_after, surplus: rd.surplus });
-    const wo = WO[c.apt] || 0; delete WO[c.apt];
+    const wo = rd ? rd.writeoff || 0 : 0;
     const months = Math.max(0, Math.round(num($('#months').value)));
     showReceipt(c, r, { wo, ahead: Math.max(0, months - unpaid) * fee, months, fee, info,
       readings: [...document.querySelectorAll('.rd')].map(i => ({ label: info.meters.find(m => m.id === +i.dataset.id)?.label || '', value: i.value !== '' ? num(i.value) : num(i.dataset.last) })) });
@@ -446,7 +430,7 @@ function showReceipt(c, r, x) {
   const now = new Date(), stamp = now.toLocaleDateString('ro-RO');
   const b = bld(c.apt);
   // разложение долга до оплаты: взносы (неоплаченные месяцы) и остальное
-  const debt = advOf(c).debt, adv = 0;
+  const debt = advOf(c).debt, adv = x.wo || 0;
   const advAfter = r.adv_after != null ? r.adv_after : (c.advance || 0) + (r.surplus || 0);
   const debtAfter = Math.max(0, advAfter - bal), preAfter = Math.max(0, bal - advAfter);
   const pt = c.paid_through || '0000-00';
@@ -465,7 +449,7 @@ function showReceipt(c, r, x) {
   const extras = Object.values(xs).filter(x => x.amt > 0).sort((a, b) => (a.d < b.d ? -1 : 1))
     .map(x => { const a = Math.min(x.amt, room); room -= a; return Object.assign({}, x, { amt: a }); }).filter(x => x.amt > 0);
   const extraSum = extras.reduce((a, x) => a + x.amt, 0);
-  const startBal = -(debt - fees - extraSum) + adv;  // остаток на начало без взносов и доп. сборов
+  const startBal = -(debt - fees - extraSum);  // остаток на начало без взносов и доп. сборов
   const feePart = fees + (x.ahead || 0);
   const toPay = (debt - fees) - adv + (r.water || 0) + feePart;
   const m3 = r.water_m3 || 0;
@@ -487,9 +471,9 @@ function showReceipt(c, r, x) {
     ...extras.map(x => [bi(esc(x.ro), esc(x.ru)), lei(x.amt) + ' lei']),
     [bi('Apă', 'Вода'), lei(r.water || 0) + ' lei', String(m3).replace('.', ',') + ' m³'],
     [bi('Luni de cotizație', 'Мес. взносов'), lei(feePart) + ' lei', x.months || 0],
+    ...(x.wo ? [[bi('Din avans', 'Учтено из аванса'), '−' + lei(x.wo) + ' lei']] : []),
     [bi('De plată', 'К оплате'), '<b>' + lei(Math.max(0, toPay)) + ' lei</b>'],
     [bi('Achitat', 'Оплачено'), '<b>' + lei(r.amount) + ' lei</b>'],
-    ...(x.wo ? [[bi('Achitat din avans', 'Погашено из аванса'), lei(x.wo) + ' lei']] : []),
     [bi('Datorie după plată', 'Долг после оплаты'), '<b>' + lei(debtAfter) + ' lei</b>'],
     ...(preAfter >= 1 ? [[bi('Achitat înainte', 'Оплачено вперёд'), lei(preAfter) + ' lei']] : []),
     [bi('Avans', 'Аванс'), '<b>' + lei(advAfter) + ' lei</b>' + (r.surplus > 0 ? '<br><span class="s">+' + lei(r.surplus) + ' acum / сейчас</span>' : '')],
@@ -983,7 +967,7 @@ async function cardTiles(c, box) {
   if ($('#c_reprint')) $('#c_reprint').onclick = async () => {
     const [{ data: r, error: e1 }, { data: info, error: e2 }] = await Promise.all([sb.rpc('aplp_receipt_data', { p_payment: lp.id }), sb.rpc('aplp_pay_info', { p_apt: c.apt })]);
     if (e1 || e2) return alert((e1 || e2).message);
-    const before = Object.assign({}, c, { balance: r.balance - r.amount + r.water, advance: (r.adv_after || 0) - (r.surplus || 0) });
+    const before = Object.assign({}, c, { balance: r.balance - r.amount + r.water, advance: (r.adv_after || 0) - (r.surplus || 0) + (r.writeoff || 0) });
     showReceipt(before, r, { wo: r.writeoff || 0, ahead: 0, months: r.months, fee: info.fee, info, readings: r.readings });
   };
   // правка плиток
