@@ -117,7 +117,7 @@
   .p6 .p6g { margin-bottom:6px; } .p6 .cor { font-size:11px; color:var(--muted); display:flex; justify-content:space-between; width:584px; margin-left:34px; } .p6 .pnote { font-size:12px; color:var(--muted); }
   .homewrap { display:grid; gap:12px; } .hright { display:flex; flex-direction:column; gap:10px; min-width:0; }
   @media (min-width:1000px) { main:has(.homewrap) { max-width:none; padding:10px 14px; } .homewrap { grid-template-columns:auto 1fr; align-items:start; }
-    .homewrap .tiles { grid-template-columns:repeat(3, 1fr); gap:10px; }
+    .homewrap .tiles { grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; } .homewrap .tile .tt2 { min-width:0; } .homewrap .tile .tt2 b { hyphens:auto; overflow-wrap:break-word; }
     .homewrap .tile { min-height:0; padding:10px 12px; gap:10px; align-items:center; border-top-width:5px; } .homewrap .tile .ti { flex:0 0 44px; width:44px; height:44px; font-size:22px; }
     .homewrap .tile .tt2 b { font-size:17px; } .homewrap .tile .tt2 span, .homewrap .tile .tt2 i { display:none; }
     .homewrap .tiles .tile:first-child { padding:12px; } .homewrap .tiles .tile:first-child .ti { flex:0 0 60px; width:60px; height:60px; font-size:30px; }
