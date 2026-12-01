@@ -127,9 +127,9 @@
   .ndesc { color:#1a56b8; cursor:help; }
   @media print { .bgrp { break-inside:avoid; } .bgrp:not([open]) table { display:none; } }
   .pdfmode { border:0 !important; overflow:visible !important; } .pdfmode a { color:#000; text-decoration:none; }
-  main:has(#ar_paper), main:has(#rp_paper) { max-width:1280px; } #ar_paper { overflow-x:auto; } .rt.art { font-size:13px; } .rt.art td, .rt.art th { padding:3px 4px; } .rt.art th { white-space:normal; vertical-align:bottom; } .rt.art td { white-space:nowrap; } .rt.art td:nth-child(3) { white-space:normal; }
-  @page arch { size:A4 landscape; margin:8mm; }
-  @media print { .rt.art { font-size:8.5pt; width:100%; } .rt.art td, .rt.art th { padding:2px 3px; } .btiles { break-inside:avoid; }
+  main:has(#ar_paper), main:has(#rp_paper) { max-width:1280px; } #ar_paper { overflow-x:auto; } .rt.art { font-size:13px; } .rt.art td, .rt.art th { padding:3px 4px; } .rt.art th { white-space:normal; vertical-align:bottom; } .rt.art td { white-space:nowrap; } .rt.art td:nth-child(3) { white-space:normal; } .rt.art th.r, .rt.art th.c { width:1%; }
+  @page arch { size:A4 landscape; margin:6mm 5mm; }
+  @media print { .rt.art { font-size:8pt; width:100%; } .rt.art td, .rt.art th { padding:1px 2px; } .btiles { break-inside:avoid; }
     #ar_paper { page:arch; overflow:visible !important; } main:has(#ar_paper) { max-width:none !important; } .rt.art tr { break-inside:avoid; } .rt.art thead { display:table-header-group; } }
   .paper { background:#fff; border:1px solid var(--b); border-radius:8px; padding:14px 16px; }
   .rhd { width:100%; border-bottom:2px solid #000; margin-bottom:4px; font-size:14px; }
@@ -1356,8 +1356,8 @@ async function showArchive(mon, f) {
     ['Кв.', 'c', x => `<a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a>`],
     ['Ф.И.О.', '', x => esc(x.name || '')],
     ['Жиль&shy;цов', 'c', x => x.residents ?? ''],
-    ['Метраж, м²', 'r', x => x.area != null ? String(x.area).replace('.', ',') : ''],
-    ['На начало', 'r', x => sg(x.start)],
+    ['Мет&shy;раж,<br>м²', 'r', x => x.area != null ? String(x.area).replace('.', ',') : ''],
+    ['На<br>начало', 'r', x => sg(x.start)],
     ['Показания воды', 'c', x => x.w_prev || x.w_cur ? esc(x.w_prev || '—') + ' → ' + esc(x.w_cur || '—') : ''],
     ['Вода, м³', 'r', x => n3(x.m3)],
     ['Вода, лей', 'r', x => z(x.water)],
@@ -1366,21 +1366,21 @@ async function showArchive(mon, f) {
     ['Долг за взносы', 'r', x => z(x.fee_debt)],
     ['К оплате', 'r', x => z(x.to_pay)],
     ['Оплачено', 'r', x => x.paid ? '<b>' + lei(x.paid) + '</b>' : ''],
-    ['Дата оплаты', 'c', x => esc(x.dates || '')],
-    ['На конец', 'r', x => '<b>' + sg(x.end) + '</b>']] : [
+    ['Дата<br>оплаты', 'c', x => esc(x.dates || '')],
+    ['На<br>конец', 'r', x => '<b>' + sg(x.end) + '</b>']] : [
     ['№', 'c', (x, i) => i + 1],
     ['Кв.', 'c', x => `<a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a>`],
     ['Ф.И.О.', '', x => esc(x.name || '')],
     ['Жильцов', 'c', x => x.residents ?? ''],
-    ['Метраж, м²', 'r', x => x.area != null ? String(x.area).replace('.', ',') : ''],
-    ['На начало месяца', 'r', x => sg(x.start)],
+    ['Мет&shy;раж,<br>м²', 'r', x => x.area != null ? String(x.area).replace('.', ',') : ''],
+    ['На начало<br>месяца', 'r', x => sg(x.start)],
     ...(hasFee ? [['Взносы', 'r', x => z(x.fee)]] : []),
     ['Вода, м³', 'r', x => x.m3 ? String(Math.round(x.m3 * 1000) / 1000).replace('.', ',') : ''],
     ['Вода, лей', 'r', x => z(x.water)],
     ...(hasOth ? [['Прочее', 'r', x => z(x.other)]] : []),
     ['Оплачено', 'r', x => x.paid ? '<b>' + lei(x.paid) + '</b>' : ''],
-    ['Дата оплаты', 'c', x => esc(x.dates || '')],
-    ['На конец месяца', 'r', x => '<b>' + sg(x.end) + '</b>']];
+    ['Дата<br>оплаты', 'c', x => esc(x.dates || '')],
+    ['На конец<br>месяца', 'r', x => '<b>' + sg(x.end) + '</b>']];
   const foot = old ? `<tr class="tot"><td colspan="7">Итого (${rows.length} строк)</td><td class="r">${n3(m3s)}</td><td class="r">${lei(S('water'))}</td><td colspan="4"></td><td class="r">${lei(S('paid'))}</td><td colspan="2"></td></tr>` : `<tr class="tot"><td colspan="5">Итого (${rows.length} кв.)</td><td class="r">${sg(S('start'))}</td>${hasFee ? `<td class="r">${lei(S('fee'))}</td>` : ''}
     <td class="r">${String(Math.round(m3s * 1000) / 1000).replace('.', ',')}</td><td class="r">${lei(S('water'))}</td>${hasOth ? `<td class="r">${lei(S('other'))}</td>` : ''}
     <td class="r">${lei(S('paid'))}</td><td></td><td class="r">${sg(S('end'))}</td></tr>`;
