@@ -141,7 +141,7 @@
 </style>
 </head>
 <body>
-<header><h1><a href="#home" style="color:#fff;text-decoration:none">APLP 51/301</a></h1><button id="homebtn" style="display:none">🏠 Главная</button><button id="cashbtn" style="display:none">💵 Касса</button><span id="who"></span><button id="out" style="display:none">Выйти</button></header>
+<header><h1><a href="#home" style="color:#fff;text-decoration:none">APLP 51/301</a> <span id="addr" style="font-size:15px;font-weight:normal;opacity:.9;margin-left:8px">ул. Индепенденций, дом 14/1 и 14/2</span></h1><button id="homebtn" style="display:none">🏠 Главная</button><button id="cashbtn" style="display:none">💵 Касса</button><span id="who"></span><button id="out" style="display:none">Выйти</button></header>
 <main id="app"><div class="box">Загрузка…</div></main>
 
 <script type="module">
@@ -1427,6 +1427,9 @@ async function start() {
     return;
   }
   route();
+  if (!LIST) { const { data: L } = await sb.rpc('aplp_list'); if (L) LIST = L; }
+  if (LIST) { const A = LIST.filter(x => !x.merged), n1 = A.filter(x => bld(x.apt) === '14/1').length, n2 = A.filter(x => bld(x.apt) === '14/2').length;
+    $('#addr').textContent = `ул. Индепенденций, дом 14/1 и 14/2 · квартир: ${A.length} (14/1 — ${n1}, 14/2 — ${n2})`; }
 }
 $('#out').onclick = async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); };
 window.addEventListener('hashchange', () => { if (ME && ME.role) route(); });
