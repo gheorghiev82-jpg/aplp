@@ -785,12 +785,12 @@ function showHome() {
   const flr = rr => `<div class="p6e"><div class="g24">${rr[0].map(g24c).join('')}</div><div class="g24" style="margin-top:2px">${rr[1].map(g24c).join('')}</div></div>`;
   const fl1 = k => flr(rows1(k)), fl2 = k => flr(rows2(k));
   const fl = (n, l) => typeof l === 'string' ? `<div class="fl"><i>${n} эт.</i>${l}</div>` : `<div class="fl"><i>${n} эт.</i><div class="fw">${l.map(x => `<a href="#apt=${encodeURIComponent(x)}" title="кв. ${x}">${x.replace(' ', '')}</a>`).join('')}</div></div>`;
-  const house = (name, six, floors) => `<div class="p6g"><h2>🏢 Дом ${name} ${name === '14/2' ? `<button class="pmb" id="pmb">${PM ? '🔢 Показать номера' : '📐 Показать метраж'}</button>` : `<span class="muted" style="font-size:12px;font-weight:normal">${PM ? '— метраж из вкладки 01.26; <b style="color:#b91c1c">красным</b> — размер не как у квартир на том же месте на других этажах' : '— нажмите на квартиру, откроется карточка'}</span>`}</h2>
+  const house = (name, six, floors) => `<div class="p6g"><h2>🏢 Дом ${name} ${name === '14/2' ? '' : `<span class="muted" style="font-size:12px;font-weight:normal">${PM ? '— метраж из вкладки 01.26; <b style="color:#b91c1c">красным</b> — размер не как у квартир на том же месте на других этажах' : '— нажмите на квартиру, откроется карточка'}</span>`}</h2>
     ${six === null ? '' : six ? `<div class="fl"><i>6 эт.</i><div class="six">${six}</div></div>` : '<div class="fl"><i>6 эт.</i><div class="fw muted" style="font-size:12px">есть ли 6-й этаж — уточнить</div></div>'}
     ${floors.map((l, i) => fl(5 - i, l)).join('')}<div class="cor"><span>← 1-й подъезд</span><span>коридор</span><span>2-й подъезд →</span></div></div>`;
   const PV = window.PLAN_V || '';
   app.innerHTML = `<div class="homewrap"><div class="p6">
-    <div class="pflt">Раскрасить план: <button data-pv=""${PV ? '' : ' class="on"'}>Без цвета</button><button data-pv="live"${PV === 'live' ? ' class="on"' : ''}>👤 Кто проживает</button><button data-pv="pay"${PV === 'pay' ? ' class="on"' : ''}>💰 Плательщики</button></div>
+    <div class="pflt">Раскрасить план: <button data-pv=""${PV ? '' : ' class="on"'}>Без цвета</button><button data-pv="live"${PV === 'live' ? ' class="on"' : ''}>👤 Кто проживает</button><button data-pv="pay"${PV === 'pay' ? ' class="on"' : ''}>💰 Плательщики</button><button id="pmb"${PM ? ' class="on"' : ''}>${PM ? '🔢 Показать номера' : '📐 Показать метраж'}</button></div>
     <div class="plg" id="plg"></div>
     ${house('14/2', p6('1-й подъезд · 101–112', ['104', '105', '106*2', '107', '108', '109', '103', '102', '101', '|', '112', '111', '110']) +
       p6('2-й подъезд · 113–124', ['116', '117', '118*2', '119', '120', '121', '115', '114', '113', '|', '124', '123', '122']),
