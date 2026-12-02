@@ -1111,7 +1111,7 @@ async function drawHouseWater(box) {
 
 // ---------- баланс ----------
 const BGR = [['util', '💧', 'Коммунальные услуги'], ['staff', '👷', 'Зарплаты'], ['repair', '🔧', 'Ремонт и материалы'], ['office', '🖨', 'Офис и транспорт'], ['reserve', '🏦', 'Резервный фонд']];
-let BAL_OPEN = {};
+let BAL_OPEN = {}, BAL_AUTO = {};
 async function showBalance(mon) {
   const can = ME && ['owner', 'accountant'].includes(ME.role);
   const { data: L, error } = await sb.rpc('aplp_bal_months');
@@ -1122,6 +1122,12 @@ async function showBalance(mon) {
   if (e2) return app.innerHTML = `<div class="box err">${esc(e2.message)}</div>`;
   const nextM = (() => { const [y, m] = L[0].month.split('-').map(Number); return isoOf(new Date(y, m, 1)).slice(0, 7); })();
   const canNew = can && nextM <= isoOf(new Date()).slice(0, 7);
+  // 1-го числа (и позже) новый месяц для расходов создаётся сам — один раз за попытку
+  if (canNew && !BAL_AUTO[nextM]) {
+    BAL_AUTO[nextM] = true;
+    const { data: nm, error: eN } = await sb.rpc('aplp_bal_new_month');
+    if (!eN && nm) { if (location.hash === '#balance=' + nm) return showBalance(nm); location.hash = 'balance=' + nm; return; }
+  }
   const v = b => b == null ? '' : String(b / 100).replace('.', ',');
   const rowsOf = t => Math.max(1, String(t || '').split(String.fromCharCode(10)).length);
   const autoH = el => { if (!el.offsetParent) return; el.style.height = 'auto'; el.style.height = (el.scrollHeight + 2) + 'px'; };
