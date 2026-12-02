@@ -198,7 +198,7 @@
 </style>
 </head>
 <body>
-<header><h1><a href="#home" style="color:#fff;text-decoration:none">APLP 51/301</a> <span id="addr" style="font-size:15px;font-weight:normal;opacity:.9;margin-left:8px">ул. Индепенденций, дом 14/1 и 14/2</span></h1><button id="homebtn" style="display:none">🏠 Главная</button><button id="cashbtn" style="display:none">💵 Касса</button><span id="who"></span><button id="out" style="display:none">Выйти</button></header>
+<header><h1><a href="#home" style="color:#fff;text-decoration:none">APLP 51/301</a> <span id="addr" style="font-size:15px;font-weight:normal;opacity:.9;margin-left:8px">ул. Индепенденций, дом 14/1 и 14/2</span></h1><button id="homebtn" style="display:none">🏠 Главная</button><button id="cardbtn" style="display:none">📇 Карточка квартиры</button><button id="cashbtn" style="display:none">💵 Касса</button><span id="who"></span><button id="out" style="display:none">Выйти</button></header>
 <main id="app"><div class="box">Загрузка…</div></main>
 
 <script type="module">
@@ -1914,6 +1914,7 @@ async function start() {
   $('#who').textContent = ME.name || ME.email || '';
   $('#out').style.display = '';
   $('#homebtn').style.display = ''; $('#homebtn').onclick = () => { location.hash = 'home'; };
+  $('#cardbtn').style.display = ''; $('#cardbtn').onclick = () => { location.hash = 'list'; };
   if (['owner', 'cashier', 'accountant'].includes(ME.role)) { $('#cashbtn').style.display = ''; $('#cashbtn').onclick = () => { location.hash = 'cash=' + isoOf(new Date()); }; }
   if (!ME.role) {
     app.innerHTML = `<div class="box"><h2>Доступ ещё не выдан</h2><p>Вы вошли как <b>${esc(ME.email)}</b>. Председатель должен выдать вам роль.</p></div>`;
