@@ -547,6 +547,11 @@ function showReceipt(c, r, x) {
   if ($('#rc_share')) $('#rc_share').onclick = () => shareReceipt(x.pid, c.apt, $('#rc_share'));
 }
 
+let H2C = null;
+const loadH2C = () => H2C || (H2C = new Promise((ok, no) => {
+  const t = document.createElement('script'); t.src = 'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js';
+  t.onload = () => ok(window.html2canvas); t.onerror = () => { H2C = null; no(new Error('Не удалось загрузить модуль картинки — проверьте интернет')); }; document.head.appendChild(t); }));
+
 // после окна печати спрашиваем: квитанция действительно распечаталась? отмечаем только по ответу «Да»
 function askPrinted(pid) {
   const msg = $('#rc_msg'); if (!msg) return;
@@ -562,16 +567,16 @@ async function shareReceipt(pid, apt, btn) {
   const msg = $('#rc_msg');
   let holder = null; const sx = window.scrollX, sy = window.scrollY;
   try {
-    const h2p = await loadPdfLib();
-    // копия квитанции в левом верхнем углу экрана, полной ширины A4 — так картинка не выходит пустой на телефоне
+    const h2c = await loadH2C();
+    // копия квитанции шириной A4 за краем экрана; рисуем её отдельной библиотекой html2canvas (модуль PDF давал белый лист)
     holder = document.createElement('div'); holder.className = 'rcwrap';
-    holder.style.cssText = 'position:fixed;left:0;top:0;width:794px;background:#fff;z-index:-1;pointer-events:none';
+    holder.style.cssText = 'position:absolute;left:-10000px;top:0;width:794px;background:#fff';
     const cl = document.querySelector('.rcwrap .rc').cloneNode(true);
     cl.querySelectorAll('*').forEach(k => k.style.zoom = '');
     cl.style.cssText = 'width:794px;max-width:none;height:auto;overflow:visible;font-size:13pt;border:0;padding:16px;box-sizing:border-box;background:#fff';
     holder.appendChild(cl); document.body.appendChild(holder); fitBi(holder);
-    window.scrollTo(0, 0); await new Promise(r => setTimeout(r, 300));
-    const canvas = await h2p().set({ margin: 0, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: 1000, useCORS: true }, jsPDF: { unit: 'mm', format: 'a4' } }).from(cl).toCanvas().get('canvas');
+    await new Promise(r => setTimeout(r, 200));
+    const canvas = await h2c(cl, { scale: 2, backgroundColor: '#ffffff', windowWidth: 1000, useCORS: true });
     holder.remove(); holder = null; window.scrollTo(sx, sy);
     // проверка: на картинке должен быть текст, пустую не отправляем
     const cx = canvas.getContext('2d'), W = canvas.width, H = canvas.height; let dark = 0;
