@@ -106,6 +106,12 @@
   .task:first-of-type { border-top:0; } .task .tx { flex:1 1 320px; } .task .tx small { display:block; color:var(--muted); font-size:15px; }
   .task button, .task a.tb { font-size:17px; padding:9px 14px; border-radius:10px; border:1px solid #1a56b8; background:#fff; color:#1a56b8; cursor:pointer; text-decoration:none; }
   .task button.go, .task a.tb.go { background:#1a56b8; color:#fff; }
+  .task.my .tx b { color:#7c2d12; } .tadd { margin-top:8px; border-top:1px solid #eee; padding-top:8px; font-size:17px; }
+  .tadd > button { font-size:17px; padding:8px 14px; border-radius:10px; border:1px dashed #1a56b8; background:#fff; color:#1a56b8; cursor:pointer; }
+  .tadd textarea { width:100%; box-sizing:border-box; font-size:18px; padding:8px; border:1px solid #bbb; border-radius:8px; min-height:60px; font-family:inherit; }
+  .tadd .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:8px; } .tadd input[type=date] { font-size:17px; padding:6px; }
+  .tadd .row button { font-size:17px; padding:8px 16px; border-radius:10px; border:1px solid #1a56b8; background:#fff; color:#1a56b8; cursor:pointer; } .tadd .row button.go { background:#1a56b8; color:#fff; }
+  .tplan { margin-top:6px; font-size:16px; } .tplan summary { cursor:pointer; color:var(--muted); }
   .p6 { background:#fff; border-radius:12px; padding:8px 10px; overflow-x:auto; } .p6 h2 { margin:0 0 2px; font-size:15px; }
   .p6 a.bad { background:#fee2e2; border-color:#dc2626; color:#b91c1c; font-weight:bold; } .p6 .pmb { font-size:12px; padding:1px 8px; margin-left:6px; border:1px solid #1a56b8; background:#eff6ff; color:#1a56b8; border-radius:6px; cursor:pointer; vertical-align:middle; }
   .p6 .six { display:flex; gap:6px; width:584px; } .p6 .six .p6e { flex:1; } .p6 .six .g7 { grid-template-columns:repeat(7, 1fr); } .p6 .g24 { display:grid; grid-template-columns:repeat(24, 1fr); gap:2px; width:576px; }
@@ -774,7 +780,8 @@ function showHome() {
 // ---------- задачи на главной ----------
 async function drawTasks() {
   const box = $('#tasks'); if (!box) return;
-  const { data: t, error } = await sb.rpc('aplp_tasks');
+  const [{ data: t, error: e1 }, { data: my, error: e2 }] = await Promise.all([sb.rpc('aplp_tasks'), sb.rpc('aplp_user_tasks')]);
+  const error = e1 || e2;
   if (!$('#tasks')) return;
   if (error) return box.innerHTML = `<div class="tasks"><span class="err">Задачи не загрузились: ${esc(error.message)}</span></div>`;
   const can = ME && ['owner', 'cashier'].includes(ME.role);
@@ -787,10 +794,36 @@ async function drawTasks() {
       <a class="tb go" href="#housewater">Внести</a></div>`);
   if (!t.bill) items.push(`<div class="task"><span class="tx">📄 <b>Внесите платёжку Apă Canal за ${pm}</b><small>сумма счёта Apă Canal за оба дома</small></span>
       <a class="tb go" href="#housewater">Внести</a></div>`);
+  const myRow = (u) => `<div class="task my"><span class="tx">📝 <b>${esc(u.text)}</b>
+      <small>${u.remind_on ? 'напомнить ' + dmy(u.remind_on) + ' · ' : ''}записано ${esc(u.at)}${u.by ? ' · ' + esc(u.by) : ''}</small></span>
+      ${can ? `<button class="go" data-udone="${u.id}">✓ Сделано</button>` : ''}</div>`;
+  my.filter(u => u.due).forEach(u => items.push(myRow(u)));
+  const later = my.filter(u => !u.due);
   if (!t.archive) items.push(`<div class="task"><span class="tx">🖨 <b>Распечатайте «Архив за ${pm}» и вложите в папку</b><small>раз в месяц, после окончания месяца</small></span>
       <a class="tb" href="#archive=${t.prev}">Открыть архив</a>${can ? `<button class="go" data-arch="${t.prev}">✓ Сделано</button>` : ''}</div>`);
-  box.innerHTML = items.length ? `<div class="tasks"><h2>📌 Задачи (${items.length})</h2>${items.join('')}</div>`
-    : '<div class="tasks ok"><h2 style="margin:0">✓ Задач нет — всё сделано</h2></div>';
+  const plan = later.length ? `<details class="tplan"><summary>🗓 Запланировано на потом: ${later.length}</summary>${later.map(myRow).join('')}</details>` : '';
+  const add = can ? `<div class="tadd" id="tadd"><button id="tadd_btn">➕ Добавить задачу или напоминание</button></div>` : '';
+  box.innerHTML = items.length ? `<div class="tasks"><h2>📌 Задачи (${items.length})</h2>${items.join('')}${plan}${add}</div>`
+    : `<div class="tasks ok"><h2 style="margin:0">✓ Задач нет — всё сделано</h2>${plan}${add}</div>`;
+  if ($('#tadd_btn')) $('#tadd_btn').onclick = () => {
+    $('#tadd').innerHTML = `<b>Новая задача или напоминание</b>
+      <textarea id="tadd_tx" maxlength="500" placeholder="Например: позвонить в Apă Canal насчёт счётчика кв. 45"></textarea>
+      <div class="row"><label>Напомнить с даты (можно не указывать): <input type="date" id="tadd_dt"></label></div>
+      <div class="row"><button class="go" id="tadd_ok">💾 Сохранить</button><button id="tadd_no">Отмена</button><span id="tadd_msg"></span></div>`;
+    $('#tadd_tx').focus();
+    $('#tadd_no').onclick = () => drawTasks();
+    $('#tadd_ok').onclick = async () => {
+      const tx = $('#tadd_tx').value.trim(), dt = $('#tadd_dt').value || null;
+      if (!tx) { $('#tadd_msg').innerHTML = '<span class="err">Напишите текст задачи</span>'; return; }
+      $('#tadd_ok').disabled = true;
+      const { error: e } = await sb.rpc('aplp_user_task_add', { p_text: tx, p_remind_on: dt });
+      if (e) { $('#tadd_ok').disabled = false; $('#tadd_msg').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; return; }
+      drawTasks(); };
+  };
+  box.querySelectorAll('[data-udone]').forEach(b => b.onclick = async () => {
+    if (!confirm('Отметить задачу выполненной? Она исчезнет с главной.')) return;
+    b.disabled = true; const { error: e } = await sb.rpc('aplp_user_task_done', { p_id: +b.dataset.udone });
+    if (e) { b.disabled = false; return alert(e.message); } drawTasks(); });
   box.querySelectorAll('[data-mark]').forEach(b => b.onclick = async () => {
     if (!confirm('Квитанция по этой оплате уже распечатана и лежит в папке?')) return;
     b.disabled = true; const { error: e } = await sb.rpc('aplp_receipt_mark', { p_payment: +b.dataset.mark, p_action: 'mark' });
