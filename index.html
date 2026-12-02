@@ -702,7 +702,7 @@ async function showCash(from, to, apt) {
   const d = r1.data, rows = r2.data;
   rows.sort((x, y) => (x.paid_on + x.at < y.paid_on + y.at ? -1 : 1));
   const sum = rows.reduce((a, p) => a + p.amount, 0);
-  target = apt ? null : d.total; upd();
+  target = apt ? null : (from !== to ? (d.open_total == null ? d.total : d.open_total) : d.total); upd();
   $('#c_tot').textContent = lei(sum) + ' лей';
   $('#c_cnt').textContent = 'Оплат: ' + rows.filter(p => p.amount > 0).length;
   const owner = ME && ME.role === 'owner';
@@ -746,6 +746,41 @@ async function showCash(from, to, apt) {
         close('');
       };
       $('#c_do2').onclick = () => close($('#c_txt').value);
+    }
+  }
+  // закрытие сразу за несколько дней (неделя или любой период)
+  if (from !== to && !apt) {
+    const endS = to < today ? to : today, per = d.periods || [];
+    let h = per.map(x => `<p style="color:#1f7a4d"><b>Касса за ${dmy(x.from)}–${dmy(x.to)} закрыта</b> ${esc(x.at)}: купюр ${lei(x.counted)}, оплат ${lei(x.expected)}${x.note ? ' · ' + esc(x.note) : ''}</p>`).join('');
+    const dayClosed = (d.closed || []).filter(x => !x.period);
+    if (dayClosed.length) h += `<p class="muted">Отдельно закрыты дни: ${dayClosed.map(x => dmy(x.day)).join(', ')}</p>`;
+    if (from > today) h += '<p class="muted">Этот период ещё не наступил — закрывать нечего.</p>';
+    else if (!d.open_days) h += `<p style="color:#1f7a4d"><b>✓ Все дни с ${dmy(from)} по ${dmy(endS)} закрыты.</b></p>`;
+    else if (ME && ['owner', 'cashier'].includes(ME.role)) {
+      const part = d.open_total !== d.total;
+      h += `${part ? `<p class="muted">К сдаче за ещё не закрытые дни (${d.open_days}): <b>${lei(d.open_total)} лей</b></p>` : ''}
+        <p><button class="big green" id="c_pdo">Закрыть кассу за ${dmy(from)}–${dmy(endS)}</button></p>
+        <p class="muted" style="margin-top:-6px">Будет закрыто дней: ${d.open_days}. Купюры пересчитываются один раз за весь период.${to > today ? ' Дни после сегодняшнего не закрываются.' : ''}</p>
+        <div id="c_pnote" style="display:none"><p class="err" id="c_pmsg"></p>
+        <textarea id="c_ptxt" rows="2" style="width:100%;font-size:17px" placeholder="Почему не сходится"></textarea><p><button class="big" id="c_pdo2">Закрыть с пояснением</button></p></div>`;
+    }
+    $('#c_close').innerHTML = h;
+    if ($('#c_pdo')) {
+      const NL = String.fromCharCode(10);
+      const closeP = async (note) => {
+        const bills = {}; BILLS.forEach(b => { const n = parseInt(BQ[b] || 0, 10) || 0; if (n) bills[b] = n; });
+        if (!confirm(`Закрыть кассу за ${dmy(from)}–${dmy(endS)}?`+NL+`Купюр: ${lei(billsSum() * 100)} лей, оплат: ${lei(d.open_total)} лей.`+NL+'После закрытия изменить это нельзя.')) return;
+        $('#c_pdo').disabled = true;
+        const { error: e } = await sb.rpc('aplp_close_period', { p_from: from, p_to: to, p_bills: bills, p_note: note || '' });
+        if (e) { $('#c_pdo').disabled = false; $('#c_pnote').style.display = ''; $('#c_pmsg').textContent = e.message; return; }
+        BQ = {}; try { localStorage.removeItem('aplp_bills'); } catch (x) {}
+        showCash(from, to, apt);
+      };
+      $('#c_pdo').onclick = () => {
+        if (billsSum() * 100 !== d.open_total) { $('#bills').style.display = 'block'; $('#c_pnote').style.display = ''; $('#c_pmsg').textContent = 'Купюры не сходятся с оплатами. Пересчитайте или напишите пояснение.'; return; }
+        closeP('');
+      };
+      $('#c_pdo2').onclick = () => closeP($('#c_ptxt').value);
     }
   }
 }
