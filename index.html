@@ -126,6 +126,9 @@
   .calcbox .ck { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
   .calcbox .ck button { font-size:22px; padding:8px 0; border-radius:10px; border:1px solid #cfd8e6; background:#fff; cursor:pointer; }
   .calcbox .ck button:active { background:#e3ecfa; } .calcbox .ck .op { background:#eef3fb; color:#1a56b8; font-weight:bold; } .calcbox .ck .eq { background:#1a56b8; color:#fff; } .calcbox .ck .cl { color:#c62828; }
+  .sidel, .sider { display:none; }
+  @media (min-width:1440px) { .sidel, .sider { display:block; position:fixed; top:84px; width:calc((100vw - 900px) / 2 - 32px); max-width:340px; z-index:5; box-shadow:0 2px 10px rgba(0,0,0,.08); }
+    .sidel { left:16px; } .sider { right:16px; } }
   .tplan { margin-top:6px; font-size:16px; } .tplan summary { cursor:pointer; color:var(--muted); }
   .p6 { background:#fff; border-radius:12px; padding:8px 10px; overflow-x:auto; } .p6 h2 { margin:0 0 2px; font-size:15px; }
   .p6 a.bad { background:#fee2e2; border-color:#dc2626; color:#b91c1c; font-weight:bold; } .p6 .pmb { font-size:12px; padding:1px 8px; margin-left:6px; border:1px solid #1a56b8; background:#eff6ff; color:#1a56b8; border-radius:6px; cursor:pointer; vertical-align:middle; }
@@ -1836,8 +1839,20 @@ async function showArchive(mon, f) {
 }
 
 // ---------- навигация ----------
+// календарь (слева) и калькулятор (справа) по бокам карточки квартиры — на широком экране
+async function sideTools(on) {
+  const old = $('#sidetools');
+  if (!on) { if (old) old.remove(); return; }
+  if (old) return;
+  const w = document.createElement('div'); w.id = 'sidetools'; w.className = 'noprint';
+  w.innerHTML = '<div class="calbox sidel" id="cal"></div><div class="calcbox sider" id="calc"></div>';
+  document.body.appendChild(w); drawCal(); drawCalc();
+  const { data } = await sb.rpc('aplp_user_tasks'); if (data) { window.MYT = data; drawCal(); }
+}
 async function route() {
   const p = new URLSearchParams(location.hash.slice(1));
+  const isCard = !!p.get('apt') && !['tariffs', 'extra', 'balance', 'reports', 'archive', 'readings', 'housewater', 'rc', 'cash', 'journal', 'list'].some(k => p.has(k));
+  sideTools(isCard);
   if (p.has('tariffs')) return showTariffs();
   if (p.has('extra')) return showExtra();
   if (p.has('balance')) return showBalance(p.get('balance'));
