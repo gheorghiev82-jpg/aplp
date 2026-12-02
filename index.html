@@ -111,6 +111,21 @@
   .tadd textarea { width:100%; box-sizing:border-box; font-size:18px; padding:8px; border:1px solid #bbb; border-radius:8px; min-height:60px; font-family:inherit; }
   .tadd .row { display:flex; flex-wrap:wrap; gap:10px; align-items:center; margin-top:8px; } .tadd input[type=date] { font-size:17px; padding:6px; }
   .tadd .row button { font-size:17px; padding:8px 16px; border-radius:10px; border:1px solid #1a56b8; background:#fff; color:#1a56b8; cursor:pointer; } .tadd .row button.go { background:#1a56b8; color:#fff; }
+  .htools { display:grid; grid-template-columns:repeat(auto-fit, minmax(270px, 1fr)); gap:10px; }
+  .calbox, .calcbox { background:#fff; border-radius:14px; padding:10px 12px; border:1px solid #dbe3ef; }
+  .calbox .ch { display:flex; align-items:center; justify-content:space-between; gap:6px; margin-bottom:6px; }
+  .calbox .ch b { font-size:18px; text-align:center; flex:1; } .calbox .ch button { font-size:18px; padding:4px 12px; border-radius:8px; border:1px solid #1a56b8; background:#fff; color:#1a56b8; cursor:pointer; }
+  .calbox table { width:100%; border-collapse:collapse; table-layout:fixed; } .calbox th { font-size:14px; color:var(--muted); padding:2px 0; }
+  .calbox th.we, .calbox td.we { color:#c62828; } .calbox td { text-align:center; font-size:17px; padding:5px 0; border-radius:8px; cursor:pointer; position:relative; }
+  .calbox td:hover { background:#eef3fb; } .calbox td.oth { color:#bbb; } .calbox td.td { background:#1a56b8; color:#fff; font-weight:bold; }
+  .calbox td.rm::after { content:''; position:absolute; left:50%; bottom:1px; width:6px; height:6px; margin-left:-3px; border-radius:50%; background:#f59e0b; }
+  .calbox .cf { display:flex; justify-content:space-between; align-items:center; margin-top:4px; font-size:14px; color:var(--muted); }
+  .calbox .cf button { font-size:15px; padding:4px 10px; border-radius:8px; border:1px solid #1a56b8; background:#fff; color:#1a56b8; cursor:pointer; }
+  .calcbox .cd { background:#f3f6fb; border:1px solid #cfd8e6; border-radius:10px; padding:6px 10px; text-align:right; margin-bottom:8px; }
+  .calcbox .cd small { display:block; min-height:18px; font-size:14px; color:var(--muted); overflow:hidden; white-space:nowrap; } .calcbox .cd b { display:block; font-size:28px; overflow:hidden; white-space:nowrap; }
+  .calcbox .ck { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; }
+  .calcbox .ck button { font-size:22px; padding:8px 0; border-radius:10px; border:1px solid #cfd8e6; background:#fff; cursor:pointer; }
+  .calcbox .ck button:active { background:#e3ecfa; } .calcbox .ck .op { background:#eef3fb; color:#1a56b8; font-weight:bold; } .calcbox .ck .eq { background:#1a56b8; color:#fff; } .calcbox .ck .cl { color:#c62828; }
   .tplan { margin-top:6px; font-size:16px; } .tplan summary { cursor:pointer; color:var(--muted); }
   .p6 { background:#fff; border-radius:12px; padding:8px 10px; overflow-x:auto; } .p6 h2 { margin:0 0 2px; font-size:15px; }
   .p6 a.bad { background:#fee2e2; border-color:#dc2626; color:#b91c1c; font-weight:bold; } .p6 .pmb { font-size:12px; padding:1px 8px; margin-left:6px; border:1px solid #1a56b8; background:#eff6ff; color:#1a56b8; border-radius:6px; cursor:pointer; vertical-align:middle; }
@@ -773,10 +788,99 @@ function showHome() {
     ${house('14/1', null, [fl1(5), fl1(4), fl1(3), fl1(2), fl1(1)])}
     </div><div class="hright"><div class="tiles">${TILES.map(x => `<a class="tile${x.h ? '' : ' soon'}" ${x.h ? `href="#${x.h === 'cash' ? 'cash=' + isoOf(new Date()) : x.h}"` : ''} style="border-top-color:${x.c}">
       <span class="ti" style="background:${x.c}">${x.i}</span><span class="tt2"><b>${x.t}</b><span>${x.d}</span>
-      <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div><div id="tasks"></div></div></div>`;
+      <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div><div id="tasks"></div>
+      <div class="htools"><div class="calbox" id="cal"></div><div class="calcbox" id="calc"></div></div></div></div>`;
   $('#pmb').onclick = () => { window.PLAN_M = !window.PLAN_M; showHome(); };
-  drawTasks();
+  drawTasks(); drawCal(); drawCalc();
 }
+
+// ---------- календарь на главной (неделя с понедельника) ----------
+let CALM = null; // первое число показанного месяца
+function drawCal() {
+  const box = $('#cal'); if (!box) return;
+  const now = new Date(), todayS = isoOf(now);
+  if (!CALM) CALM = new Date(now.getFullYear(), now.getMonth(), 1);
+  const MN = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
+  const rem = {}; (window.MYT || []).forEach(u => { if (u.remind_on) (rem[u.remind_on] = rem[u.remind_on] || []).push(u.text); });
+  const d = new Date(CALM); d.setDate(1 - (CALM.getDay() + 6) % 7);
+  let rows = '';
+  for (let w = 0; w < 6; w++) {
+    rows += '<tr>';
+    for (let i = 0; i < 7; i++) {
+      const ds = isoOf(d), c = [];
+      if (d.getMonth() !== CALM.getMonth()) c.push('oth');
+      if (i >= 5) c.push('we');
+      if (ds === todayS) c.push('td');
+      if (rem[ds]) c.push('rm');
+      const tl = rem[ds] ? 'Напоминания: ' + rem[ds].join('; ') : 'Нажмите, чтобы записать напоминание на ' + dmy(ds);
+      rows += `<td class="${c.join(' ')}" data-d="${ds}" title="${esc(tl)}">${d.getDate()}</td>`;
+      d.setDate(d.getDate() + 1);
+    }
+    rows += '</tr>';
+  }
+  const DN = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
+  box.innerHTML = `<div class="ch"><button id="cal_p" title="Предыдущий месяц">‹</button><b>📅 ${MN[CALM.getMonth()]} ${CALM.getFullYear()}</b><button id="cal_n" title="Следующий месяц">›</button></div>
+    <table><tr><th>Пн</th><th>Вт</th><th>Ср</th><th>Чт</th><th>Пт</th><th class="we">Сб</th><th class="we">Вс</th></tr>${rows}</table>
+    <div class="cf"><span>Сегодня: ${dmy(todayS)}, ${DN[now.getDay()]}</span><button id="cal_t">Сегодня</button></div>`;
+  $('#cal_p').onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() - 1, 1); drawCal(); };
+  $('#cal_n').onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() + 1, 1); drawCal(); };
+  $('#cal_t').onclick = () => { CALM = null; drawCal(); };
+  box.querySelectorAll('td[data-d]').forEach(td => td.onclick = () => {
+    const b = $('#tadd_btn'); if (!b) return;
+    b.click(); if ($('#tadd_dt')) $('#tadd_dt').value = td.dataset.d;
+    $('#tadd').scrollIntoView({ block: 'center' });
+  });
+}
+
+// ---------- калькулятор на главной ----------
+const CALC = { cur: '0', acc: null, op: null, fresh: false, hist: '' };
+function calcNum(x) { return parseFloat(String(x).replace(',', '.')); }
+function calcFmt(n) {
+  if (!isFinite(n)) return 'Ошибка';
+  const r = Math.round(n * 1e10) / 1e10;
+  return String(r).replace('.', ',');
+}
+function calcApply(a, op, b) { return op === '+' ? a + b : op === '−' ? a - b : op === '×' ? a * b : op === '÷' ? a / b : b; }
+function calcKey(k) {
+  const C = CALC;
+  if (C.cur === 'Ошибка' && k !== 'C') return;
+  if (/^[0-9]$/.test(k)) { if (C.fresh || C.cur === '0') { C.cur = k; C.fresh = false; } else if (C.cur.length < 16) C.cur += k; }
+  else if (k === ',') { if (C.fresh) { C.cur = '0,'; C.fresh = false; } else if (!C.cur.includes(',')) C.cur += ','; }
+  else if (k === 'C') { Object.assign(C, { cur: '0', acc: null, op: null, fresh: false, hist: '' }); }
+  else if (k === '⌫') { if (!C.fresh) C.cur = C.cur.length > 1 ? C.cur.slice(0, -1) : '0'; if (C.cur === '-') C.cur = '0'; }
+  else if (k === '±') { if (C.cur !== '0') C.cur = C.cur.startsWith('-') ? C.cur.slice(1) : '-' + C.cur; }
+  else if (k === '%') { const v = calcNum(C.cur); C.cur = calcFmt(C.acc !== null && (C.op === '+' || C.op === '−') ? C.acc * v / 100 : v / 100); C.fresh = true; }
+  else if (['+', '−', '×', '÷'].includes(k)) {
+    if (C.acc !== null && C.op && !C.fresh) C.acc = calcApply(C.acc, C.op, calcNum(C.cur)); else if (C.acc === null || !C.op) C.acc = calcNum(C.cur);
+    C.op = k; C.fresh = true; C.cur = calcFmt(C.acc); C.hist = C.cur + ' ' + k;
+  }
+  else if (k === '=') {
+    if (C.op === null || C.acc === null) return drawCalc();
+    const b = calcNum(C.cur), r = calcApply(C.acc, C.op, b);
+    C.hist = calcFmt(C.acc) + ' ' + C.op + ' ' + calcFmt(b) + ' ='; C.cur = calcFmt(r); C.acc = null; C.op = null; C.fresh = true;
+  }
+  drawCalc(true);
+}
+function drawCalc(onlyDisplay) {
+  const box = $('#calc'); if (!box) return;
+  const shown = CALC.cur === 'Ошибка' ? CALC.cur : (() => { const [i, f] = CALC.cur.split(','); return i.replace(/(?=(?:[0-9]{3})+$)(?!^-?)/g, ' ').replace(/^- /, '-') + (f !== undefined ? ',' + f : ''); })();
+  if (onlyDisplay && $('#calc_d')) { $('#calc_h').textContent = CALC.hist; $('#calc_d').textContent = shown; return; }
+  const K = ['C', '⌫', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '−', '1', '2', '3', '+', '±', '0', ',', '='];
+  const cl = k => k === '=' ? 'eq' : ['÷', '×', '−', '+', '%'].includes(k) ? 'op' : k === 'C' || k === '⌫' ? 'cl' : '';
+  box.innerHTML = `<div style="font-size:18px;font-weight:bold;margin-bottom:6px">🧮 Калькулятор</div>
+    <div class="cd"><small id="calc_h">${esc(CALC.hist)}</small><b id="calc_d">${esc(shown)}</b></div>
+    <div class="ck">${K.map(k => `<button class="${cl(k)}" data-k="${k}">${k}</button>`).join('')}</div>`;
+  box.querySelectorAll('[data-k]').forEach(b => b.onclick = () => calcKey(b.dataset.k));
+}
+// калькулятор с клавиатуры (когда курсор не в поле ввода)
+document.addEventListener('keydown', e => {
+  if (!$('#calc') || e.ctrlKey || e.altKey || e.metaKey) return;
+  const tg = e.target && e.target.tagName; if (tg === 'INPUT' || tg === 'TEXTAREA' || tg === 'SELECT') return;
+  const map = { '+': '+', '-': '−', '*': '×', '/': '÷', 'Enter': '=', '=': '=', 'Backspace': '⌫', 'Escape': 'C', 'Delete': 'C', ',': ',', '.': ',', '%': '%' };
+  const k = /^[0-9]$/.test(e.key) ? e.key : map[e.key];
+  if (!k) return;
+  e.preventDefault(); calcKey(k);
+});
 
 // ---------- задачи на главной ----------
 async function drawTasks() {
@@ -798,6 +902,7 @@ async function drawTasks() {
   const myRow = (u) => `<div class="task my"><span class="tx">📝 <b>${esc(u.text)}</b>
       <small>${u.remind_on ? 'напомнить ' + dmy(u.remind_on) + ' · ' : ''}записано ${esc(u.at)}${u.by ? ' · ' + esc(u.by) : ''}</small></span>
       ${can ? `<button class="go" data-udone="${u.id}">✓ Сделано</button>` : ''}</div>`;
+  window.MYT = my; drawCal();
   my.filter(u => u.due).forEach(u => items.push(myRow(u)));
   const later = my.filter(u => !u.due);
   if (!t.archive) items.push(`<div class="task"><span class="tx">🖨 <b>Распечатайте «Архив за ${pm}» и вложите в папку</b><small>раз в месяц, после окончания месяца</small></span>
