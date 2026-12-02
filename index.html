@@ -543,18 +543,41 @@ function showReceipt(c, r, x) {
   <p class="noprint" style="text-align:center;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;align-items:center"><button class="big" id="rc_print">🖨 Печать</button>
     ${x.pid ? '<button class="big green" id="rc_share">📤 Отправить картинкой (Telegram)</button>' : ''}
     <a href="#apt=${encodeURIComponent(c.apt)}">К карточке</a></p><p class="noprint" id="rc_msg" style="text-align:center;font-size:18px"></p>`;
-  $('#rc_print').onclick = async () => { if (x.pid) await sb.rpc('aplp_receipt_mark', { p_payment: x.pid, p_action: 'print' }); window.print(); };
+  $('#rc_print').onclick = () => { window.print(); if (x.pid) setTimeout(() => askPrinted(x.pid), 800); };
   if ($('#rc_share')) $('#rc_share').onclick = () => shareReceipt(x.pid, c.apt, $('#rc_share'));
+}
+
+// после окна печати спрашиваем: квитанция действительно распечаталась? отмечаем только по ответу «Да»
+function askPrinted(pid) {
+  const msg = $('#rc_msg'); if (!msg) return;
+  msg.innerHTML = '<b>Квитанция распечаталась на бумаге?</b><br><button class="big green" id="rc_yes">✓ Да, распечатана</button> <button class="big" id="rc_no">Нет</button>';
+  $('#rc_yes').onclick = async () => { const { error } = await sb.rpc('aplp_receipt_mark', { p_payment: pid, p_action: 'print' });
+    msg.innerHTML = error ? '<span class="err">Не отметилось: ' + esc(error.message) + '</span>' : '<b style="color:#1f7a4d">✓ Отмечено: квитанция распечатана.</b>'; };
+  $('#rc_no').onclick = () => { msg.innerHTML = 'Хорошо. Напоминание «квитанция не выдана» останется на главной, пока квитанцию не распечатают.'; };
 }
 
 // квитанция картинкой: на телефоне откроется меню «Поделиться» (выбрать Telegram), на компьютере картинка скачается
 async function shareReceipt(pid, apt, btn) {
   const old = btn.textContent; btn.disabled = true; btn.textContent = '⏳ Готовлю картинку…';
   const msg = $('#rc_msg');
+  let holder = null; const sx = window.scrollX, sy = window.scrollY;
   try {
     const h2p = await loadPdfLib();
-    const el = document.querySelector('.rcwrap .rc');
-    const canvas = await h2p().set({ margin: 0, html2canvas: { scale: 2, backgroundColor: '#ffffff' }, jsPDF: { unit: 'mm', format: 'a4' } }).from(el).toCanvas().get('canvas');
+    // копия квитанции в левом верхнем углу экрана, полной ширины A4 — так картинка не выходит пустой на телефоне
+    holder = document.createElement('div'); holder.className = 'rcwrap';
+    holder.style.cssText = 'position:fixed;left:0;top:0;width:794px;background:#fff;z-index:-1;pointer-events:none';
+    const cl = document.querySelector('.rcwrap .rc').cloneNode(true);
+    cl.querySelectorAll('*').forEach(k => k.style.zoom = '');
+    cl.style.cssText = 'width:794px;max-width:none;height:auto;overflow:visible;font-size:13pt;border:0;padding:16px;box-sizing:border-box;background:#fff';
+    holder.appendChild(cl); document.body.appendChild(holder); fitBi(holder);
+    window.scrollTo(0, 0); await new Promise(r => setTimeout(r, 300));
+    const canvas = await h2p().set({ margin: 0, html2canvas: { scale: 2, backgroundColor: '#ffffff', scrollX: 0, scrollY: 0, windowWidth: 1000, useCORS: true }, jsPDF: { unit: 'mm', format: 'a4' } }).from(cl).toCanvas().get('canvas');
+    holder.remove(); holder = null; window.scrollTo(sx, sy);
+    // проверка: на картинке должен быть текст, пустую не отправляем
+    const cx = canvas.getContext('2d'), W = canvas.width, H = canvas.height; let dark = 0;
+    for (let i = 0; i < 400; i++) { const d = cx.getImageData(Math.floor(W * ((i * 37) % 400) / 400), Math.floor(H * ((i * 53) % 400) / 400), 1, 1).data; if (d[0] + d[1] + d[2] < 400) dark++; }
+    if (!W || !H || dark < 3) { const img = cx.getImageData(0, 0, W, H).data; dark = 0; for (let i = 0; i < img.length; i += 4 * 97) if (img[i] + img[i + 1] + img[i + 2] < 400) dark++; }
+    if (!W || !H || dark < 20) throw new Error('картинка получилась пустой, поэтому она НЕ отправлена. Сделайте снимок экрана квитанции вручную.');
     const blob = await new Promise(ok => canvas.toBlob(ok, 'image/png'));
     const file = new File([blob], 'kvitantsiya_kv' + String(apt).replace(/[^0-9a-zA-Z]/g, '') + '.png', { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
@@ -567,6 +590,7 @@ async function shareReceipt(pid, apt, btn) {
     }
     await sb.rpc('aplp_receipt_mark', { p_payment: pid, p_action: 'send' });
   } catch (e) { msg.innerHTML = '<span class="err">Не получилось: ' + esc(e.message || String(e)) + '</span>'; }
+  if (holder) { holder.remove(); window.scrollTo(sx, sy); }
   btn.disabled = false; btn.textContent = old;
 }
 
@@ -752,8 +776,8 @@ async function drawTasks() {
   const can = ME && ['owner', 'cashier'].includes(ME.role);
   const pm = ym(t.prev);
   const items = [];
-  t.receipts.forEach(r => items.push(`<div class="task"><span class="tx">🧾 <b>Квитанция не распечатана</b> — кв. ${esc(r.apt)}, ${lei(r.amount)} лей
-      <small>оплата ${esc(r.at)}${r.by ? ' · принял(а) ' + esc(r.by) : ''}${r.sent ? ' · ✓ отправлена картинкой' : ''} · бумажной копии для папки ещё нет</small></span>
+  t.receipts.forEach(r => items.push(`<div class="task"><span class="tx">🧾 <b>Кв. ${esc(r.apt)}: квитанция ${r.sent ? 'не положена в архив' : 'не выдана жильцу и не положена в архив'}</b> — ${r.amount > 0 ? 'оплата ' + lei(r.amount) + ' лей' : 'списано из аванса'}
+      <small>оплата ${esc(r.at)}${r.by ? ' · принял(а) ' + esc(r.by) : ''}${r.sent ? ' · ✓ жильцу отправлена картинкой' : ''} · бумажной копии в папке ещё нет</small></span>
       ${can ? `<a class="tb go" href="#rc=${r.id}&apt=${encodeURIComponent(r.apt)}">Открыть и распечатать</a><button data-mark="${r.id}">Уже распечатана</button>` : ''}</div>`));
   if (t.house.length) items.push(`<div class="task"><span class="tx">💧 <b>Внести показания главных счётчиков воды</b><small>за ${pm}</small></span>
       <a class="tb go" href="#housewater">Внести</a></div>`);
