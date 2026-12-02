@@ -137,6 +137,10 @@
   .p6 .p6e { background:#dbeafe; border:1px solid #93c5fd; border-radius:8px; padding:3px; } .p6 .p6e b { display:block; font-size:11px; color:#1e3a8a; margin:0 0 2px 2px; }
   .p6 .g7 { display:grid; grid-template-columns:repeat(7, 25px); gap:2px; }
   .p6 a, .p6 span.st { display:block; text-align:center; font-size:12px; line-height:15px; border-radius:4px; background:#fff; border:1px solid #cbd5e1; color:var(--ink); text-decoration:none; white-space:nowrap; overflow:hidden; }
+  .pflt { display:flex; flex-wrap:wrap; gap:6px; align-items:center; font-size:13px; margin-bottom:4px; }
+  .pflt button { font-size:13px; padding:2px 10px; border:1px solid #1a56b8; background:#fff; color:#1a56b8; border-radius:6px; cursor:pointer; } .pflt button.on { background:#1a56b8; color:#fff; }
+  .plg { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:12px; margin-bottom:6px; } .plg span { display:inline-flex; align-items:center; gap:4px; }
+  .plg i { display:inline-block; width:14px; height:12px; border-radius:3px; border:1px solid #94a3b8; }
   .p6 span.st { border:1px dashed #1a56b8; background:transparent; font-size:10px; } .p6 a:hover { border-color:#1a56b8; background:#eff6ff; }
   .p6 .fl { display:grid; grid-template-columns:30px auto; gap:4px; align-items:center; margin:0 0 1px; } .p6 .fl > i { font-style:normal; font-size:11px; color:var(--muted); text-align:right; }
   .p6 .fw { display:flex; flex-wrap:wrap; gap:2px; padding:2px; border-radius:6px; border:1px dashed #94a3b8; background:#f8fafc; width:584px; } .p6 .fw a { flex:0 0 auto; min-width:25px; padding:0 1px; }
@@ -784,7 +788,10 @@ function showHome() {
   const house = (name, six, floors) => `<div class="p6g"><h2>🏢 Дом ${name} ${name === '14/2' ? `<button class="pmb" id="pmb">${PM ? '🔢 Показать номера' : '📐 Показать метраж'}</button>` : `<span class="muted" style="font-size:12px;font-weight:normal">${PM ? '— метраж из вкладки 01.26; <b style="color:#b91c1c">красным</b> — размер не как у квартир на том же месте на других этажах' : '— нажмите на квартиру, откроется карточка'}</span>`}</h2>
     ${six === null ? '' : six ? `<div class="fl"><i>6 эт.</i><div class="six">${six}</div></div>` : '<div class="fl"><i>6 эт.</i><div class="fw muted" style="font-size:12px">есть ли 6-й этаж — уточнить</div></div>'}
     ${floors.map((l, i) => fl(5 - i, l)).join('')}<div class="cor"><span>← 1-й подъезд</span><span>коридор</span><span>2-й подъезд →</span></div></div>`;
+  const PV = window.PLAN_V || '';
   app.innerHTML = `<div class="homewrap"><div class="p6">
+    <div class="pflt">Раскрасить план: <button data-pv=""${PV ? '' : ' class="on"'}>Без цвета</button><button data-pv="live"${PV === 'live' ? ' class="on"' : ''}>👤 Кто проживает</button><button data-pv="pay"${PV === 'pay' ? ' class="on"' : ''}>💰 Плательщики</button></div>
+    <div class="plg" id="plg"></div>
     ${house('14/2', p6('1-й подъезд · 101–112', ['104', '105', '106*2', '107', '108', '109', '103', '102', '101', '|', '112', '111', '110']) +
       p6('2-й подъезд · 113–124', ['116', '117', '118*2', '119', '120', '121', '115', '114', '113', '|', '124', '123', '122']),
       [fl2(5), fl2(4), fl2(3), fl2(2), fl2(1)])}
@@ -794,7 +801,38 @@ function showHome() {
       <i style="color:${x.c}">${x.h ? 'Нажмите, чтобы открыть →' : 'скоро'}</i></span></a>`).join('')}</div><div id="tasks"></div>
       <div class="htools"><div class="calbox" id="cal"></div><div class="calcbox" id="calc"></div></div></div></div>`;
   $('#pmb').onclick = () => { window.PLAN_M = !window.PLAN_M; showHome(); };
-  drawTasks(); drawCal(); drawCalc();
+  app.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => { window.PLAN_V = b.dataset.pv; app.querySelectorAll('[data-pv]').forEach(x => x.classList.toggle('on', x === b)); planColors(); });
+  drawTasks(); drawCal(); drawCalc(); planColors();
+}
+
+// раскраска плана: кто проживает / группы плательщиков
+const LIVEC = { owner: ['#dcfce7', '#86c99a', 'Собственник'], tenant: ['#fef9c3', '#e5c94a', 'Съёмщик'], relative: ['#dbeafe', '#8fb3e8', 'Родственник'],
+  none: ['#d1d5db', '#9ca3af', 'Никто не живёт'], '': ['#fdba74', '#f97316', 'Никто не указан'] };
+let PLANDATA = null;
+async function planColors() {
+  const v = window.PLAN_V || '', links = [...document.querySelectorAll('.p6 a[href^="#apt="]')], lg = $('#plg');
+  if (!lg) return;
+  links.forEach(a => { a.style.background = ''; a.style.borderColor = ''; a.style.color = ''; });
+  if (!v) { lg.innerHTML = ''; return; }
+  if (!PLANDATA || PLANDATA.t < Date.now() - 60000) {
+    lg.innerHTML = 'Загружаю…';
+    const [{ data: lv, error: e1 }, { data: rp, error: e2 }] = await Promise.all([sb.rpc('aplp_live_map'), sb.rpc('aplp_report_apts')]);
+    if (e1 || e2) { lg.innerHTML = '<span class="err">Не загрузилось: ' + esc((e1 || e2).message) + '</span>'; return; }
+    const pay = {}; (rp.rows || []).forEach(x => { pay[x.apt] = gradeIdx(x.pt, x.m); });
+    PLANDATA = { t: Date.now(), live: lv || {}, pay };
+  }
+  if ((window.PLAN_V || '') !== v || !$('#plg')) return;
+  const cnt = {}, aptOf = a => decodeURIComponent(a.getAttribute('href').split('=')[1]);
+  links.forEach(a => {
+    const apt = aptOf(a); let bg, bd, fg = '';
+    if (v === 'live') { const k = LIVEC[PLANDATA.live[apt]] ? PLANDATA.live[apt] : ''; [bg, bd] = LIVEC[k]; cnt[k] = (cnt[k] || 0) + 1; }
+    else { const i = PLANDATA.pay[apt] == null ? -1 : PLANDATA.pay[apt]; cnt[i] = (cnt[i] || 0) + 1;
+      if (i < 0) { bg = '#e5e7eb'; bd = '#9ca3af'; } else { bg = GRADES[i].bd; bd = GRADES[i].c; if (i === GRADES.length - 1) fg = '#fff'; } }
+    a.style.background = bg; a.style.borderColor = bd; if (fg) a.style.color = fg;
+  });
+  const chip = (bg, bd, t, n) => `<span><i style="background:${bg};border-color:${bd}"></i>${t}: <b>${n || 0}</b></span>`;
+  lg.innerHTML = v === 'live' ? ['owner', 'tenant', 'relative', 'none', ''].map(k => chip(LIVEC[k][0], LIVEC[k][1], LIVEC[k][2], cnt[k])).join('')
+    : GRADES.map((g, i) => chip(g.bd, g.c, g.t, cnt[i])).join('') + (cnt[-1] ? chip('#e5e7eb', '#9ca3af', 'Нет данных', cnt[-1]) : '');
 }
 
 // ---------- календарь на главной (неделя с понедельника) ----------
