@@ -633,7 +633,7 @@ async function showCash(from, to, apt) {
         <label class="muted">С<br><input type="date" id="c_from" value="${from}" style="font-size:17px;padding:8px"></label>
         <label class="muted">По<br><input type="date" id="c_to" value="${to}" style="font-size:17px;padding:8px"></label>
         <label class="muted">Квартира<br><input id="c_apt" value="${esc(apt)}" placeholder="все" style="width:90px;font-size:17px;padding:8px"></label>
-        <button class="big" data-q="t">Сегодня</button><button class="big" data-q="y">Вчера</button><button class="big" data-q="m">Этот месяц</button>
+        <button class="big" data-q="t">Сегодня</button><button class="big" data-q="w">Неделя</button><button class="big" data-q="m">Этот месяц</button>
       </div></div>
     <div class="box"><div class="muted">Собрано ${from === to ? 'за ' + dmy(from) : 'с ' + dmy(from) + ' по ' + dmy(to)}${apt ? ' · кв. ' + esc(apt) : ''}</div>
       <div class="big-sum adv" id="c_tot">…</div><div class="muted" id="c_cnt"></div><div id="c_close"></div></div>
@@ -650,7 +650,8 @@ async function showCash(from, to, apt) {
   document.querySelectorAll('[data-q]').forEach(b => b.onclick = () => {
     const d = new Date();
     if (b.dataset.q === 't') go(today);
-    if (b.dataset.q === 'y') { d.setDate(d.getDate() - 1); go(isoOf(d)); }
+    // неделя кассы: с четверга по среду (та, в которую попадает сегодня)
+    if (b.dataset.q === 'w') { d.setDate(d.getDate() - (d.getDay() - 4 + 7) % 7); const f = isoOf(d); d.setDate(d.getDate() + 6); go(f, isoOf(d)); }
     if (b.dataset.q === 'm') go(today.slice(0, 8) + '01', today);
   });
   // счётчик купюр
