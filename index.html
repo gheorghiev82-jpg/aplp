@@ -567,10 +567,11 @@ function showReceipt(c, r, x) {
       <div class="cr"><div class="sec">${bi('Plata înregistrată', 'Проведённая оплата')}</div><table class="pay">${pay}</table></div></div>
   </div>`;
   setTimeout(() => fitBi(app), 0);
-  app.innerHTML = `<div class="rcwrap">${one}${one}</div>
-  <p class="noprint" style="text-align:center;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;align-items:center"><button class="big" id="rc_print">🖨 Печать</button>
+  app.innerHTML = `<p class="noprint" style="text-align:center;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;align-items:center;margin-top:0"><button class="big" id="rc_print">🖨 Печать</button>
     ${x.pid ? '<button class="big green" id="rc_share">📤 Отправить картинкой (Telegram)</button>' : ''}
-    <a href="#apt=${encodeURIComponent(c.apt)}">К карточке</a></p><p class="noprint" id="rc_msg" style="text-align:center;font-size:18px"></p>`;
+    <a href="#apt=${encodeURIComponent(c.apt)}">К карточке</a></p><p class="noprint" id="rc_msg" style="text-align:center;font-size:18px"></p>
+  <div class="rcwrap">${one}${one}</div>`;
+  window.scrollTo(0, 0);
   $('#rc_print').onclick = () => { window.print(); if (x.pid) setTimeout(() => askPrinted(x.pid), 800); };
   if ($('#rc_share')) $('#rc_share').onclick = () => shareReceipt(x.pid, c.apt, $('#rc_share'));
 }
