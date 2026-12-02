@@ -579,10 +579,9 @@ async function shareReceipt(pid, apt, btn) {
     const canvas = await h2c(cl, { scale: 2, backgroundColor: '#ffffff', windowWidth: 1000, useCORS: true });
     holder.remove(); holder = null; window.scrollTo(sx, sy);
     // проверка: на картинке должен быть текст, пустую не отправляем
-    const cx = canvas.getContext('2d'), W = canvas.width, H = canvas.height; let dark = 0;
-    for (let i = 0; i < 400; i++) { const d = cx.getImageData(Math.floor(W * ((i * 37) % 400) / 400), Math.floor(H * ((i * 53) % 400) / 400), 1, 1).data; if (d[0] + d[1] + d[2] < 400) dark++; }
-    if (!W || !H || dark < 3) { const img = cx.getImageData(0, 0, W, H).data; dark = 0; for (let i = 0; i < img.length; i += 4 * 97) if (img[i] + img[i + 1] + img[i + 2] < 400) dark++; }
-    if (!W || !H || dark < 20) throw new Error('картинка получилась пустой, поэтому она НЕ отправлена. Сделайте снимок экрана квитанции вручную.');
+    const W = canvas.width, H = canvas.height; let dark = 0;
+    if (W && H) { const img = canvas.getContext('2d').getImageData(0, 0, W, H).data; for (let i = 0; i < img.length; i += 4 * 7) if (img[i] + img[i + 1] + img[i + 2] < 400) dark++; }
+    if (dark < 200) throw new Error('картинка получилась пустой, поэтому она НЕ отправлена. Сделайте снимок экрана квитанции вручную.');
     const blob = await new Promise(ok => canvas.toBlob(ok, 'image/png'));
     const file = new File([blob], 'kvitantsiya_kv' + String(apt).replace(/[^0-9a-zA-Z]/g, '') + '.png', { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
