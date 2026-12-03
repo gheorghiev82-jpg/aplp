@@ -548,7 +548,7 @@ function showReceipt(c, r, x) {
     [bi('Achitat', 'Оплачено'), '<b>' + lei(r.amount) + ' lei</b>'],
     [bi('Datorie după plată', 'Долг после оплаты'), '<b>' + lei(debtAfter) + ' lei</b>'],
     ...(preAfter >= 1 ? [[bi('Achitat înainte', 'Оплачено вперёд'), lei(preAfter) + ' lei']] : []),
-    [bi('Avans', 'Аванс'), '<b>' + lei(advAfter) + ' lei</b>' + (r.surplus > 0 ? '<br><span class="s">+' + lei(r.surplus) + ' acum / сейчас</span>' : '')],
+    [bi('Avans', 'Аванс'), '<b>' + lei(advAfter) + ' lei</b>'],
     [bi('Total (avans − datorie)', 'Итого (аванс − долг)'), sgn(bal)],
     [bi('Data plății', 'Дата оплаты'), r.paid_on ? dmy(r.paid_on) : stamp]
   ].map(z => z[2] != null
