@@ -1368,7 +1368,8 @@ const REPS = [
   { k: 'advances', t: 'Авансы', d: 'квартиры, оплатившие вперёд' },
   { k: 'unpaid', t: 'Не платили в этом месяце', d: 'нет оплаты с 1-го числа' },
   { k: 'water', t: 'Вода за месяц', d: 'начислено за воду по квартирам' },
-  { k: 'housewater', t: 'Вода домов и Apă Canal', d: 'расход по главным счётчикам домов и сравнение со счётом Apă Canal по месяцам' }];
+  { k: 'housewater', t: 'Вода домов и Apă Canal', d: 'расход по главным счётчикам домов и сравнение со счётом Apă Canal по месяцам' },
+  { k: 'hwsum', t: 'Вода: потратили и счёт', d: 'короткая таблица по месяцам: дома потратили, счёт получили, разница' }];
 let REP = null;
 const lpWhy = w => String(w || '').split(' · ').pop();
 async function showReports(kind, arg) {
@@ -1388,6 +1389,23 @@ async function showReports(kind, arg) {
     rows.map((r, i) => `<tr>${cols.map(c => `<td class="${c[1] || ''}">${c[2](r, i)}</td>`).join('')}</tr>`).join('') + (foot || '') + '</table>';
   const lastCols = [['Последняя оплата', 'c', x => x.last ? dmy(x.last.date) : '—'], ['Сумма', 'r', x => x.last ? lei(x.last.amount) : ''], ['За что', '', x => x.last ? esc(lpWhy(x.last.why)) : '']];
   const aptCol = ['Кв.', 'c', x => `<a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a>`];
+  if (kind === 'hwsum') {
+    const { data, error } = await sb.rpc('aplp_house_water', { p_months: 24 });
+    if (error) return paper.innerHTML = `<p class="err">${esc(error.message)}</p>`;
+    const r3 = v => Math.round(v * 1000) / 1000;
+    const rows = (data || []).filter(x => x.h1 || x.h2 || x.bill).map(x => {
+      const u1 = x.h1 ? x.h1.used : null, u2 = x.h2 ? x.h2.used : null, m3 = u1 != null && u2 != null ? r3(u1 + u2) : null;
+      const spent = m3 != null && x.price ? Math.round(m3 * x.price) : null, bill = x.bill ? x.bill.amount : null;
+      return { month: x.month, m3, price: x.price, spent, bill, dif: spent != null && bill != null ? bill - spent : null }; });
+    const both = rows.filter(x => x.dif != null), sS = both.reduce((a, x) => a + x.spent, 0), sB = both.reduce((a, x) => a + x.bill, 0);
+    const difTxt = d => d == null ? '—' : d === 0 ? '0,00' : `<b style="color:${d > 0 ? '#b91c1c' : '#1f7a4d'}">${d > 0 ? '+' : '−'}${lei(Math.abs(d))}</b>`;
+    return paper.innerHTML = head('Вода: дома потратили и счёт Apă Canal', 'По месяцам, новые сверху. «Дома потратили» = расход по главным счётчикам обоих домов × цена воды. «Разница» = счёт минус потратили: <b style="color:#b91c1c">+ красным</b> — счёт больше, <b style="color:#1f7a4d">− зелёным</b> — счёт меньше.', dmy(isoOf(new Date()))) +
+      tbl([['Месяц', '', x => '<b>' + ym(x.month) + '</b>'], ['Дома потратили, м³', 'r', x => x.m3 != null ? m3f(x.m3) : '<span class="muted">—</span>'],
+        ['Дома потратили, лей', 'r', x => x.spent != null ? '<b>' + lei(x.spent) + '</b>' : '<span class="muted">—</span>'], ['Счёт получили, лей', 'r', x => x.bill != null ? '<b>' + lei(x.bill) + '</b>' : '<span class="muted">—</span>'],
+        ['Разница, лей', 'r', x => difTxt(x.dif)]], rows,
+        both.length ? `<tr class="tot"><td>Итого (месяцы, где есть обе суммы)</td><td class="r"></td><td class="r">${lei(sS)}</td><td class="r">${lei(sB)}</td><td class="r">${difTxt(sB - sS)}</td></tr>` : '') +
+      (rows.some(x => x.dif == null) ? '<p class="muted">«—» — не хватает данных: нет показаний за этот или прошлый месяц, или не внесён счёт Apă Canal.</p>' : '');
+  }
   if (kind === 'housewater') {
     const { data, error } = await sb.rpc('aplp_house_water', { p_months: 24 });
     if (error) return paper.innerHTML = `<p class="err">${esc(error.message)}</p>`;
