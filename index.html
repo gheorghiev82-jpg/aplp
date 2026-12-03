@@ -372,23 +372,27 @@ async function showCard(apt, tab) {
   // Расшифровка: начисления — плюсом к долгу, оплаты — минусом
   const groups = groupLines(c.lines || []);
   let html = '<table><tr><th>Дата / период</th><th>Что</th><th class="r">Долг +</th><th class="r">Оплата −</th></tr>';
+  const chunks = []; // новые записи — сверху
   groups.forEach((g, gi) => {
+    let html = '';
     if (g.fee && g.items.length > 1) {
       const sum = g.items.reduce((s, x) => s + x.amt, 0);
       const word = g.sign > 0 ? 'не оплачены' : 'оплачены заранее';
       html += `<tr class="grp" data-g="${gi}"><td>${mmyy(g.from)} – ${mmyy(g.to)}</td><td>Взносы ${word}: ${g.items.length} мес. × ${lei(Math.abs(g.amt))} ▸</td>
         <td class="r">${sum > 0 ? lei(sum) : ''}</td><td class="r">${sum < 0 ? lei(-sum) : ''}</td></tr>`;
-      g.items.forEach(x => html += `<tr class="it it${gi}" style="display:none"><td class="muted">${mmyy(x.d)}</td><td class="muted">${esc(x.why)}</td><td class="r muted">${x.amt > 0 ? lei(x.amt) : ''}</td><td class="r muted">${x.amt < 0 ? lei(-x.amt) : ''}</td></tr>`);
-      return;
+      g.items.slice().reverse().forEach(x => html += `<tr class="it it${gi}" style="display:none"><td class="muted">${mmyy(x.d)}</td><td class="muted">${esc(x.why)}</td><td class="r muted">${x.amt > 0 ? lei(x.amt) : ''}</td><td class="r muted">${x.amt < 0 ? lei(-x.amt) : ''}</td></tr>`);
+      chunks.push(html); return;
     }
-    for (const x of g.items) {
+    for (const x of g.items.slice().reverse()) {
       const isPay = x.t === 'p';
       const date = isPay ? dmy(x.d) : mmyy(x.d);
       const debit = isPay ? (x.amt < 0 ? -x.amt : 0) : (x.amt > 0 ? x.amt : 0);
       const credit = isPay ? (x.amt > 0 ? x.amt : 0) : (x.amt < 0 ? -x.amt : 0);
       html += `<tr><td>${date}</td><td>${isPay ? '<b>Оплата</b> · ' : ''}${esc(x.why)}</td><td class="r">${debit ? lei(debit) : ''}</td><td class="r">${credit ? lei(credit) : ''}</td></tr>`;
     }
+    chunks.push(html);
   });
+  html += chunks.reverse().join('');
   html += `<tr class="tot"><td colspan="2">Итого</td><td class="r">${lei(c.charged)}</td><td class="r">${lei(c.paid)}</td></tr>
     <tr class="tot"><td colspan="2">${debtLbl(c).t}</td><td class="r" colspan="2">${lei(advOf(c).debt)} лей</td></tr>
     ${advOf(c).pre >= 1 ? `<tr class="tot"><td colspan="2">Оплачено вперёд</td><td class="r" colspan="2">${lei(advOf(c).pre)} лей</td></tr>` : ''}
