@@ -1375,7 +1375,7 @@ const lpWhy = w => String(w || '').split(' · ').pop();
 async function showReports(kind, arg) {
   kind = kind || 'groups';
   app.innerHTML = `<div class="box noprint"><h2 style="margin-top:0">📊 Сбор отчётов</h2>
-      ${[REPS.filter(r => !/water|hwsum/.test(r.k)), REPS.filter(r => /water|hwsum/.test(r.k))].map(g => `<div class="tabs">${g.map(r => `<button data-r="${r.k}" class="${r.k === kind ? 'on' : ''}" title="${r.d}">${r.t}</button>`).join('')}</div>`).join('')}
+      ${[REPS.filter(r => !/water|hwsum/.test(r.k)), REPS.filter(r => /water|hwsum/.test(r.k))].map((g, gi) => `<div class="tabs"><span style="font-size:26px;align-self:center;margin-right:4px" title="${gi ? 'вода' : 'деньги'}">${gi ? '💧' : '💰'}</span>${g.map(r => `<button data-r="${r.k}" class="${r.k === kind ? 'on' : ''}" title="${r.d}">${r.t}</button>`).join('')}</div>`).join('')}
       <div id="rp_flt"></div>
       <p><button class="big" id="rp_print">🖨 Печать</button> <button class="big" id="rp_pdf" style="background:#b42318">📄 Сохранить PDF</button></p></div>
     <div class="paper" id="rp_paper"><p class="muted">Собираю отчёт…</p></div>`;
