@@ -1088,6 +1088,31 @@ async function drawTasks() {
 }
 
 // ---------- домовые счётчики и Apă Canal ----------
+// карточки по месяцам: расход воды по главным счётчикам домов и сравнение со счётом Apă Canal (для отчёта)
+function hwCards(rows) {
+  const f3 = v => v == null ? '—' : m3f(Math.round(v * 1000) / 1000), r3 = v => Math.round(v * 1000) / 1000;
+  return rows.length ? rows.map(x => {
+        const u1 = x.h1 ? x.h1.used : null, u2 = x.h2 ? x.h2.used : null, hs = u1 != null && u2 != null ? r3(u1 + u2) : null;
+        const calcL = hs != null && x.price ? Math.round(hs * x.price) : null, bill = x.bill ? x.bill.amount : null;
+        const dif = calcL != null && bill != null ? bill - calcL : null;
+        const house = (n, h, u) => `<div class="hwb"><div class="hk">Дом ${n}</div>${h ? (u != null ? `<div class="hv">${f3(u)} м³</div>` : '<div class="hv muted" style="font-size:18px">начальное</div>')
+          + `<div class="hs">показание ${f3(h.reading)} на ${d2(h.read_on)}</div>` : '<div class="hv muted">—</div><div class="hs">не внесено</div>'}</div>`;
+        const res = dif == null ? '<div class="hwr muted">Сравнить пока нельзя: ' + (bill == null ? 'нет суммы счёта Apă Canal' : hs == null ? 'нет расхода по обоим домам (нужно показание и за прошлый месяц)' : 'нет цены воды в тарифах') + '</div>'
+          : dif === 0 ? '<div class="hwr" style="background:#eef7f0;color:#1f7a4d">✓ Счёт Apă Canal совпадает с расчётом по счётчикам</div>'
+          : dif > 0 ? `<div class="hwr" style="background:#fdecec;color:#b91c1c">⚠ Apă Canal выставил на <b>${lei(dif)} лей больше</b>, чем по счётчикам домов</div>`
+          : `<div class="hwr" style="background:#eef7f0;color:#1f7a4d">Apă Canal выставил на <b>${lei(-dif)} лей меньше</b>, чем по счётчикам домов</div>`;
+        return `<div class="hwc"><h3>${ym(x.month)}</h3>
+          <div class="hwl">💧 Расход воды по счётчикам домов</div>
+          <div class="hwg">${house('14/1', x.h1, u1)}${house('14/2', x.h2, u2)}<div class="hwb tot"><div class="hk">Всего</div><div class="hv">${hs != null ? f3(hs) + ' м³' : '—'}</div></div></div>
+          <div class="hwl">💰 Деньги</div>
+          <div class="hwg"><div class="hwb"><div class="hk">По счётчикам</div><div class="hv">${calcL != null ? lei(calcL) + ' лей' : '—'}</div><div class="hs">${hs != null && x.price ? f3(hs) + ' м³ × ' + lei(x.price) + ' лей' : x.price ? '' : 'нет цены воды в тарифах'}</div></div>
+            <div class="hwb"><div class="hk">Счёт Apă Canal</div><div class="hv">${bill != null ? lei(bill) + ' лей' : '—'}</div><div class="hs">${bill != null ? 'из платёжки' : 'не внесён'}</div></div>
+            <div class="hwb"><div class="hk">Квартирам начислено</div><div class="hv">${x.apts != null ? f3(+x.apts) + ' м³' : '—'}</div><div class="hs">при оплатах в этом месяце</div></div></div>
+          ${res}</div>`; }).join('') + `
+        <p class="muted" style="font-size:15px">Расход за месяц = показание месяца минус показание прошлого месяца. «По счётчикам» = расход обоих домов × цена воды из тарифов. «Квартирам начислено» — вода, начисленная квартирам при оплатах в этом месяце; жильцы платят за воду не каждый месяц, поэтому эта цифра только для сравнения.</p>`
+      : '<p class="muted">Пока ничего не внесено.</p>';
+}
+
 async function drawHouseWater(box) {
   const canWrite = ME && ['owner', 'cashier'].includes(ME.role);
   const prev = (() => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); return isoOf(d).slice(0, 7); })();
@@ -1099,7 +1124,7 @@ async function drawHouseWater(box) {
       <div class="muted" id="hw_${k}p" style="margin-top:6px"></div><div id="hw_${k}c" style="font-size:18px;margin-top:2px"></div></div>`;
   box.innerHTML = `<div class="box" id="hw" style="border:2px solid ${C};background:#f7f3ff">
     <h3 style="margin-top:0;color:${C}">🏢 Главные счётчики домов и счёт Apă Canal</h3>
-    <p class="muted">Раз в месяц: внесите показания главных счётчиков — программа сразу посчитает расход с прошлого месяца и сумму по тарифу. Когда придёт счёт Apă Canal — внесите его сумму. Ниже — сравнение по месяцам.</p>
+    <p class="muted">Раз в месяц: внесите показания главных счётчиков — программа сразу посчитает расход с прошлого месяца и сумму по тарифу. Когда придёт счёт Apă Canal — внесите его сумму. Сравнение по месяцам — в «Сбор отчётов».</p>
     ${canWrite ? `<label class="muted">За какой месяц<br><input type="month" id="hw_m" value="${prev}" max="${isoOf(new Date()).slice(0, 7)}" style="width:220px"></label>
     <span class="muted" style="margin-left:8px">можно выбрать любой прошлый месяц и внести старые показания и счета</span>
     <div style="display:flex;gap:12px;flex-wrap:wrap;margin:8px 0">${houseIn(1, '14/1')}${houseIn(2, '14/2')}</div>
@@ -1146,27 +1171,8 @@ async function drawHouseWater(box) {
     D = data; fill();
     const rows = D.filter(x => x.h1 || x.h2 || x.bill);
     if (canWrite && !$('#hw_m').min && D.length) $('#hw_m').min = '2015-01';
-    // по месяцу — карточка: сколько воды прошло через счётчики домов и сравнение денег с платёжкой Apă Canal
-    $('#hw_tab').innerHTML = rows.length ? rows.map(x => {
-        const u1 = x.h1 ? x.h1.used : null, u2 = x.h2 ? x.h2.used : null, hs = u1 != null && u2 != null ? r3(u1 + u2) : null;
-        const calcL = hs != null && x.price ? Math.round(hs * x.price) : null, bill = x.bill ? x.bill.amount : null;
-        const dif = calcL != null && bill != null ? bill - calcL : null;
-        const house = (n, h, u) => `<div class="hwb"><div class="hk">Дом ${n}</div>${h ? (u != null ? `<div class="hv">${f3(u)} м³</div>` : '<div class="hv muted" style="font-size:18px">начальное</div>')
-          + `<div class="hs">показание ${f3(h.reading)} на ${d2(h.read_on)}</div>` : '<div class="hv muted">—</div><div class="hs">не внесено</div>'}</div>`;
-        const res = dif == null ? '<div class="hwr muted">Сравнить пока нельзя: ' + (bill == null ? 'нет суммы счёта Apă Canal' : hs == null ? 'нет расхода по обоим домам (нужно показание и за прошлый месяц)' : 'нет цены воды в тарифах') + '</div>'
-          : dif === 0 ? '<div class="hwr" style="background:#eef7f0;color:#1f7a4d">✓ Счёт Apă Canal совпадает с расчётом по счётчикам</div>'
-          : dif > 0 ? `<div class="hwr" style="background:#fdecec;color:#b91c1c">⚠ Apă Canal выставил на <b>${lei(dif)} лей больше</b>, чем по счётчикам домов</div>`
-          : `<div class="hwr" style="background:#eef7f0;color:#1f7a4d">Apă Canal выставил на <b>${lei(-dif)} лей меньше</b>, чем по счётчикам домов</div>`;
-        return `<div class="hwc"><h3>${ym(x.month)}</h3>
-          <div class="hwl">💧 Расход воды по счётчикам домов</div>
-          <div class="hwg">${house('14/1', x.h1, u1)}${house('14/2', x.h2, u2)}<div class="hwb tot"><div class="hk">Всего</div><div class="hv">${hs != null ? f3(hs) + ' м³' : '—'}</div></div></div>
-          <div class="hwl">💰 Деньги</div>
-          <div class="hwg"><div class="hwb"><div class="hk">По счётчикам</div><div class="hv">${calcL != null ? lei(calcL) + ' лей' : '—'}</div><div class="hs">${hs != null && x.price ? f3(hs) + ' м³ × ' + lei(x.price) + ' лей' : x.price ? '' : 'нет цены воды в тарифах'}</div></div>
-            <div class="hwb"><div class="hk">Счёт Apă Canal</div><div class="hv">${bill != null ? lei(bill) + ' лей' : '—'}</div><div class="hs">${bill != null ? 'из платёжки' : 'не внесён'}</div></div>
-            <div class="hwb"><div class="hk">Квартирам начислено</div><div class="hv">${x.apts != null ? f3(+x.apts) + ' м³' : '—'}</div><div class="hs">при оплатах в этом месяце</div></div></div>
-          ${res}</div>`; }).join('') + `
-        <p class="muted" style="font-size:15px">Расход за месяц = показание месяца минус показание прошлого месяца. «По счётчикам» = расход обоих домов × цена воды из тарифов. «Квартирам начислено» — вода, начисленная квартирам при оплатах в этом месяце; жильцы платят за воду не каждый месяц, поэтому эта цифра только для сравнения.</p>`
-      : '<p class="muted">Пока ничего не внесено.</p>';
+    // сравнение по месяцам — в «Сбор отчётов»
+    $('#hw_tab').innerHTML = rows.length ? '<p style="font-size:17px">📊 Сравнение по месяцам (расход домов, счёт Apă Canal, разница) — в <a href="#reports=housewater">«Сбор отчётов» → «Вода домов и Apă Canal»</a>.</p>' : '<p class="muted">Пока ничего не внесено.</p>';
   };
   if (canWrite) {
     $('#hw_m').onchange = fill;
@@ -1361,7 +1367,8 @@ const REPS = [
   { k: 'debtors', t: 'Должники', d: 'квартиры с долгом, по убыванию' },
   { k: 'advances', t: 'Авансы', d: 'квартиры, оплатившие вперёд' },
   { k: 'unpaid', t: 'Не платили в этом месяце', d: 'нет оплаты с 1-го числа' },
-  { k: 'water', t: 'Вода за месяц', d: 'начислено за воду по квартирам' }];
+  { k: 'water', t: 'Вода за месяц', d: 'начислено за воду по квартирам' },
+  { k: 'housewater', t: 'Вода домов и Apă Canal', d: 'расход по главным счётчикам домов и сравнение со счётом Apă Canal по месяцам' }];
 let REP = null;
 const lpWhy = w => String(w || '').split(' · ').pop();
 async function showReports(kind, arg) {
@@ -1381,6 +1388,12 @@ async function showReports(kind, arg) {
     rows.map((r, i) => `<tr>${cols.map(c => `<td class="${c[1] || ''}">${c[2](r, i)}</td>`).join('')}</tr>`).join('') + (foot || '') + '</table>';
   const lastCols = [['Последняя оплата', 'c', x => x.last ? dmy(x.last.date) : '—'], ['Сумма', 'r', x => x.last ? lei(x.last.amount) : ''], ['За что', '', x => x.last ? esc(lpWhy(x.last.why)) : '']];
   const aptCol = ['Кв.', 'c', x => `<a href="#apt=${encodeURIComponent(x.apt)}"><b>${esc(x.apt)}</b></a>`];
+  if (kind === 'housewater') {
+    const { data, error } = await sb.rpc('aplp_house_water', { p_months: 24 });
+    if (error) return paper.innerHTML = `<p class="err">${esc(error.message)}</p>`;
+    const rows = (data || []).filter(x => x.h1 || x.h2 || x.bill);
+    return paper.innerHTML = head('Вода домов и счёт Apă Canal', 'Расход по главным счётчикам домов 14/1 и 14/2 и сравнение со счётом Apă Canal · новые месяцы сверху', dmy(isoOf(new Date()))) + hwCards(rows);
+  }
   if (kind === 'water') {
     const today = isoOf(new Date()), mon = arg || today.slice(0, 7);
     $('#rp_flt').innerHTML = `<label class="muted">Месяц <input type="month" id="rp_m" value="${mon}" style="font-size:17px;padding:6px"></label>`;
