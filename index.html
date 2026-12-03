@@ -866,11 +866,12 @@ function showHome() {
   const lay2 = k => { const n = NUMS2[k].slice().sort((a, z) => key2(a) - key2(z)); const L = n.shift();
     const odd = n.filter(a => parseInt(a, 10) % 2), even = n.filter(a => !(parseInt(a, 10) % 2));
     const bot = odd.slice(0, 8), top = [...even, ...odd.slice(8)].sort((a, z) => key2(a) - key2(z));
-    const BC = [3, 5, 9, 11, 13, 15, 17, 19], TC = [3, 5, 7, 9, 11, 13, 15, 17, 19, 21, 23, 25];
-    return [[L, 1, 1, 2], ...top.slice(0, 12).map((a, i) => [a, TC[i], 1]), ...bot.map((a, i) => [a, BC[i], 2]), ['|', 7, 2], ['|', 21, 2], ['K', 23, 2], ['S', 25, 2]]; };
+    // торцевая квартира — узкая клетка в одну колонку (цифры столбиком)
+    const BC = [2, 4, 8, 10, 12, 14, 16, 18], TC = [2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
+    return [[L + '!', 1, 1, 2], ...top.slice(0, 12).map((a, i) => [a, TC[i], 1]), ...bot.map((a, i) => [a, BC[i], 2]), ['|', 6, 2], ['|', 20, 2], ['K', 22, 2], ['S', 24, 2]]; };
   // те же этажи рядами (для проверки метража по вертикали)
   const rows2 = k => { const P = lay2(k);
-    return [P.filter(x => x[2] === 1).sort((a, z) => a[1] - z[1]).map(x => x[0]), ['|', ...P.filter(x => x[2] === 2).sort((a, z) => a[1] - z[1]).map(x => x[0] === 'S' ? 'K' : x[0])]]; };
+    return [P.filter(x => x[2] === 1).sort((a, z) => a[1] - z[1]).map(x => x[0].replace('!', '^')), ['|^', ...P.filter(x => x[2] === 2).sort((a, z) => a[1] - z[1]).map(x => x[0] === 'S' ? 'K' : x[0])]]; };
   const rows1 = k => { const b = 203 + 17 * (k - 1); return [[...rng(b + 8, b + 16, [212, 219], { 232: '232 А' }).map(x => x === '211' || x === '218' ? x + '=' : x === '232' || x === '232 А' ? x + '^' : x), String(b + 7)],
     [b, 'K', b + 1, '|', b + 2, b + 3, b + 4, b + 5, '|', b + 6].map(String)]; };
   // несоответствие: размер (маленькая / средняя / большая / объединённая) не такой, как у квартир на том же месте на других этажах
@@ -883,9 +884,9 @@ function showHome() {
       const cnt = {}; ot.forEach(t => cnt[t] = (cnt[t] || 0) + 1); const best = Object.entries(cnt).sort((p, q) => q[1] - p[1])[0];
       if (best[1] >= 3 && typ(AREA[a]) !== best[0]) BAD.add(a); })); }));
   const lab = a => PM ? fa(a) : a, cls = a => PM && BAD.has(a) ? ' class="bad"' : '', ttl = a => 'кв. ' + a + (AREA[a] != null ? ' · ' + fa(a) + ' м²' : '') + (BAD.has(a) ? ' · размер не как на других этажах' : '');
-  const g24c = x => x === 'S' ? '<span class="kit" style="grid-column:span 2;border-color:#60a5fa;background:#eff6ff;color:#1e40af;white-space:nowrap" title="санузел">Сан.уз.</span>' : x === '|' ? '<span class="st" title="подъезд" style="grid-column:span 2">🚪</span>' : x === 'K' ? `<span class="kit" title="общая кухня, примерно 16–18 м² (оценка)">${PM ? '~18?' : 'Кухня'}</span>` : x.endsWith('=') ? `<a href="#apt=${parseInt(x)}"${cls(String(parseInt(x)))} title="${ttl(String(parseInt(x)))} · объединена с ${parseInt(x) + 1}" style="grid-column:span 4">${PM ? fa(String(parseInt(x))) : parseInt(x) + '+' + (parseInt(x) + 1)}</a>` : `<a href="#apt=${encodeURIComponent(x.replace('^', ''))}"${cls(x.replace('^', ''))} title="${ttl(x.replace('^', ''))}" style="grid-column:span ${x.endsWith('^') ? 1 : 2}">${lab(x.replace('^', ''))}</a>`;
+  const g24c = x => x.endsWith('!') ? (a => `<a href="#apt=${encodeURIComponent(a)}"${cls(a)} title="${ttl(a)} · торцевая" style="grid-column:span 1;display:flex;align-items:center;justify-content:center;line-height:1.05;padding:0">${[...String(lab(a)).replace(',', '.')].map(ch => esc(ch)).join('<br>')}</a>`)(x.slice(0, -1)) : x === 'S' ? '<span class="kit" style="grid-column:span 2;border-color:#60a5fa;background:#eff6ff;color:#1e40af;white-space:nowrap" title="санузел">Сан.уз.</span>' : x === '|' ? '<span class="st" title="подъезд" style="grid-column:span 2">🚪</span>' : x === 'K' ? `<span class="kit" title="общая кухня, примерно 16–18 м² (оценка)">${PM ? '~18?' : 'Кухня'}</span>` : x.endsWith('=') ? `<a href="#apt=${parseInt(x)}"${cls(String(parseInt(x)))} title="${ttl(String(parseInt(x)))} · объединена с ${parseInt(x) + 1}" style="grid-column:span 4">${PM ? fa(String(parseInt(x))) : parseInt(x) + '+' + (parseInt(x) + 1)}</a>` : `<a href="#apt=${encodeURIComponent(x.replace('^', ''))}"${cls(x.replace('^', ''))} title="${ttl(x.replace('^', ''))}" style="grid-column:span ${x.endsWith('^') ? 1 : 2}">${lab(x.replace('^', ''))}</a>`;
   const flr = rr => `<div class="p6e"><div class="g24">${rr[0].map(g24c).join('')}</div><div class="g24" style="margin-top:2px">${rr[1].map(g24c).join('')}</div></div>`;
-  const G26 = 'grid-template-columns:repeat(26, 1fr)';
+  const G26 = 'grid-template-columns:repeat(25, 1fr)';
   const at = (h, c, r, rs) => { const pos = 'grid-row:' + r + (rs ? ' / span ' + rs : '') + ';';
     return h.includes('style="grid-column:span') ? h.replace('style="grid-column:span', 'style="' + pos + 'grid-column:' + c + ' / span') : h.replace(/^<(a|span) /, m => m + 'style="' + pos + 'grid-column:' + c + ' / span 2" '); };
   const fl2 = k => `<div class="p6e"><div class="g24" style="${G26};row-gap:2px">${lay2(k).map(([x, c, r, rs]) => at(g24c(x), c, r, rs)).join('')}</div></div>`;
