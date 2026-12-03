@@ -334,7 +334,7 @@ async function showCard(apt, tab) {
       ${advOf(c).adv >= 1 && advOf(c).debt >= 1 ? `<div class="muted">Итого: ${c.balance < 0 ? '<b class="debt">долг ' + lei(-c.balance) + ' лей</b>' : '<b class="adv">аванс ' + lei(c.balance) + ' лей</b>'}.</div>` : ''}
       <div class="muted">Оплачено по: ${ym(c.paid_through)}${c.unpaid_months ? ` · не оплачено месяцев: ${c.unpaid_months}` : ''}</div>
       ${c.info ? `<div class="info">${esc(c.info)}</div>` : ''}
-      ${ME && ['owner','cashier'].includes(ME.role) ? `<p class="noprint"><button class="big green" id="paybtn">Принять оплату</button></p>` : ''}
+      <p class="noprint" style="display:flex;gap:10px;flex-wrap:wrap">${ME && ['owner','cashier'].includes(ME.role) ? `<button class="big green" id="paybtn">Принять оплату</button>` : ''}<button class="big" onclick="location.hash='st=${encodeURIComponent(c.apt)}'">🖨 Распечатать квитанцию</button></p>
     </div>
     <div id="ctiles" class="noprint"></div>
     <div class="tabs">
@@ -645,6 +645,75 @@ async function showReceiptById(apt, pid) {
     $('#rc_done').onclick = async () => { await sb.rpc('aplp_receipt_mark', { p_payment: pid, p_action: 'mark' }); location.hash = 'home'; };
   const before = Object.assign({}, c, { balance: r.balance - r.amount + r.water, advance: (r.adv_after || 0) - (r.surplus || 0) + (r.writeoff || 0) });
   showReceipt(before, r, { wo: r.writeoff || 0, ahead: 0, months: r.months, fee: info.fee, info, readings: r.readings, pid });
+}
+
+// справочная квитанция без оплаты: состояние счёта квартиры на сегодня
+async function showStatement(apt) {
+  app.innerHTML = '<div class="box">Готовлю квитанцию…</div>';
+  const [{ data: c, error: e0 }, { data: info, error: e1 }, { data: d, error: e2 }] = await Promise.all([
+    sb.rpc('aplp_card', { p_apt: apt }), sb.rpc('aplp_pay_info', { p_apt: apt }), sb.rpc('aplp_card_more', { p_apt: apt })]);
+  const er = e0 || e1 || e2;
+  if (er || !c) return app.innerHTML = `<div class="box err">Ошибка: ${esc(er ? er.message : 'квартира не найдена')}</div>`;
+  const fi = (info && info.fee_items) || {}, b = bld(c.apt), stamp = new Date().toLocaleDateString('ro-RO');
+  const sgn = v => v > 0.4 ? 'avans / аванс +' + lei(v) : v < -0.4 ? 'datorie / долг −' + lei(-v) : '0';
+  const A = advOf(c), debt = A.debt, pt = c.paid_through || '';
+  const feeLines = (c.lines || []).filter(l => l.t === 'c' && l.s === 'fee' && l.d.slice(0, 7) > (pt || '0000-00'));
+  const fees = Math.min(debt, Math.max(0, feeLines.reduce((a, l) => a + l.amt, 0)));
+  const xs = {};
+  (c.lines || []).filter(l => l.t === 'c' && l.s === 'extra').forEach(l => {
+    const m = /^Доп. сбор: (.*) [/] (.*)$/.exec(l.why || ''), mc = /^Отмена доп. сбора «(.*)»/.exec(l.why || '');
+    const k = m ? m[1] : mc ? mc[1] : l.why;
+    xs[k] = xs[k] || { ru: k, ro: m ? m[2] : k, amt: 0, d: l.d };
+    if (m) xs[k].ro = m[2];
+    xs[k].amt += l.amt;
+  });
+  let room = Math.max(0, debt - fees);
+  const extras = Object.values(xs).filter(x => x.amt > 0).sort((a, z) => (a.d < z.d ? -1 : 1))
+    .map(x => { const a = Math.min(x.amt, room); room -= a; return Object.assign({}, x, { amt: a }); }).filter(x => x.amt > 0);
+  const other = Math.max(0, debt - fees - extras.reduce((a, x) => a + x.amt, 0));
+  const wm = (info && info.water_mode) || '', ms = (info && info.meters) || [];
+  const wline = /напрямую/.test(wm) ? 'direct la Apa Canal / напрямую в Apa Canal'
+    : !ms.length && info && info.norm ? 'fără contor / без счётчика: ' + (num(info.norm) * (info.residents || 1)) + ' m³/lună / м³/мес'
+    : ms.filter(m => m.last != null).map(m => (ms.length > 1 ? esc(m.label) + ' ' : '') + m.last + ' m³' + (m.month ? ' (' + mmyy(m.month) + ')' : '')).join(', ') || '—';
+  const ar = info && info.area ? ` (${String(info.area).replace('.', ',')} m² × ${lei(fi.rate || 0)})` : '';
+  const rowsFee = [
+    [bi('Suprafața' + ar, 'Метраж' + ar.replace('m²', 'м²')), fi.area_cost],
+    [bi('Fond de reparație', 'Ремонт'), fi.repair],
+    [bi('Salubritate' + (info && info.residents ? ` (${info.residents} pers.)` : ''), 'Вывоз мусора' + (info && info.residents ? ` (${info.residents} чел.)` : '')), fi.garbage],
+    [bi('Cheltuieli gospodărești', 'Хоз. расходы'), fi.hoz]].filter(z => z[1]).map(z => `<tr><td>${z[0]}</td><td class="n">${lei(z[1])} lei</td></tr>`).join('') +
+    `<tr class="t"><td>${bi('Total cotizație pe lună', 'Итого взнос в месяц')}</td><td class="n">${lei(fi.total || (info && info.fee) || 0)} lei</td></tr>`;
+  const lp = d && d.last_pay;
+  const rows = [
+    [bi('Cotizații achitate până la', 'Взносы оплачены по'), pt ? bi(roYm(pt), ruYm(pt)) : '—'],
+    ...(c.unpaid_months ? [[bi('Luni neachitate', 'Неоплаченные месяцы'), lei(fees) + ' lei', c.unpaid_months]] : []),
+    ...extras.map(x => [bi(esc(x.ro), esc(x.ru)), lei(x.amt) + ' lei']),
+    ...(other >= 1 ? [[bi('Alte datorii (apă etc.)', 'Прочий долг (вода и др.)'), lei(other) + ' lei']] : []),
+    [bi('Datorie totală', 'Долг итого'), '<b>' + lei(debt) + ' lei</b>'],
+    ...(A.pre >= 1 ? [[bi('Achitat înainte', 'Оплачено вперёд'), lei(A.pre) + ' lei']] : []),
+    [bi('Avans', 'Аванс'), '<b>' + lei(A.adv) + ' lei</b>'],
+    [bi('Total (avans − datorie)', 'Итого (аванс − долг)'), sgn(c.balance)],
+    [bi('Ultima plată', 'Последняя оплата'), lp ? dmy(lp.date) + ' · ' + lei(lp.amount) + ' lei' : '—'],
+    [bi('Data', 'Дата'), stamp]
+  ].map(z => z[2] != null
+      ? `<tr><td colspan="2"><div class="mrow"><span class="ml">${z[0]}</span><span class="mm">${z[2]}</span><span class="mv">${z[1]}</span></div></td></tr>`
+      : `<tr><td class="lb">${z[0]}</td><td class="n">${z[1]}</td></tr>`).join('');
+  const one = `<div class="rc">
+    <div class="hd"><div><b>APLP 51/301</b><br><span class="s">str. Independenței, bl. ${b}<br>ул. Индепенденций, дом ${b}</span></div>
+      <div class="tt">CHITANȚĂ<br><span>КВИТАНЦИЯ</span><br><span class="s" style="font-weight:normal">informativă — fără plată<br>справочная — без оплаты</span></div><div class="r s">${stamp}</div></div>
+    <div class="ap">${bi('Apartament', 'Квартира')} <b>${esc(c.apt)}</b></div>
+    <div class="g3">
+      <div class="bx"><div class="k">${bi('Datorie / Avans', 'Долг / Аванс')}</div><div class="v">${lei(debt)} / ${lei(A.adv)}</div></div>
+      <div class="bx"><div class="k">${bi('Apă: ultima citire', 'Вода: последнее показание')}</div><div class="v">${wline}</div></div>
+    </div>
+    <div class="cols"><div class="cl"><div class="sec">${bi('Cotizația lunară', 'Взнос в месяц')}</div><table>${rowsFee}</table></div>
+      <div class="cr"><div class="sec">${bi('Situația contului', 'Состояние счёта')}</div><table class="pay">${rows}</table></div></div>
+  </div>`;
+  setTimeout(() => fitBi(app), 0);
+  app.innerHTML = `<p class="noprint" style="text-align:center;display:flex;gap:12px;justify-content:center;flex-wrap:wrap;align-items:center;margin-top:0"><button class="big" id="rc_print">🖨 Печать</button>
+    <a href="#apt=${encodeURIComponent(c.apt)}">К карточке</a></p>
+  <div class="rcwrap">${one}${one}</div>`;
+  window.scrollTo(0, 0);
+  $('#rc_print').onclick = () => window.print();
 }
 
 // ---------- касса ----------
@@ -1922,6 +1991,7 @@ async function route() {
   if (p.has('readings')) return showReadings(p.get('readings'));
   if (p.has('housewater')) return showReadings('', true);
   if (p.has('rc')) return showReceiptById(p.get('apt'), +p.get('rc'));
+  if (p.has('st')) return showStatement(p.get('st'));
   if (p.has('cash')) return showCash(p.get('cash'), p.get('to'), p.get('apt'));
   if (p.has('journal')) return showCash(p.get('journal'), p.get('to'), p.get('apt'));
   if (p.has('list')) return showList();
