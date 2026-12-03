@@ -129,6 +129,11 @@
   .sidel, .sider { display:none; }
   @media (min-width:1440px) { .sidel, .sider { display:block; position:fixed; top:84px; width:calc((100vw - 900px) / 2 - 32px); max-width:340px; z-index:5; box-shadow:0 2px 10px rgba(0,0,0,.08); }
     .sidel { left:16px; } .sider { right:16px; } }
+  .hwc { background:#fff; border:1px solid #dcd3f5; border-radius:12px; padding:12px 14px; margin:10px 0; } .hwc h3 { margin:0 0 8px; font-size:22px; color:#5b21b6; }
+  .hwl { font-size:15px; color:var(--muted); margin:8px 0 4px; } .hwg { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:8px; }
+  .hwb { border:1px solid #e5e7eb; border-radius:10px; padding:8px 10px; background:#fafafe; } .hwb.tot { background:#f3efff; border-color:#c4b5fd; }
+  .hwb .hk { font-size:15px; color:var(--muted); } .hwb .hv { font-size:24px; font-weight:bold; } .hwb .hs { font-size:14px; color:var(--muted); }
+  .hwr { margin-top:10px; padding:10px 12px; border-radius:10px; font-size:18px; }
   .tplan { margin-top:6px; font-size:16px; } .tplan summary { cursor:pointer; color:var(--muted); }
   .p6 { background:#fff; border-radius:12px; padding:8px 10px; overflow-x:auto; } .p6 h2 { margin:0 0 2px; font-size:15px; }
   .p6 a.bad { background:#fee2e2; border-color:#dc2626; color:#b91c1c; font-weight:bold; } .p6 .pmb { font-size:12px; padding:1px 8px; margin-left:6px; border:1px solid #1a56b8; background:#eff6ff; color:#1a56b8; border-radius:6px; cursor:pointer; vertical-align:middle; }
@@ -1140,17 +1145,26 @@ async function drawHouseWater(box) {
     D = data; fill();
     const rows = D.filter(x => x.h1 || x.h2 || x.bill);
     if (canWrite && !$('#hw_m').min && D.length) $('#hw_m').min = '2015-01';
-    $('#hw_tab').innerHTML = rows.length ? `<table class="hwt" style="background:#fff"><tr><th>Месяц</th><th class="r">Дом 14/1, м³</th><th class="r">Дом 14/2, м³</th><th class="r">Всего, м³</th><th class="r">Цена, лей/м³</th>
-        <th class="r">По счётчикам, лей</th><th class="r">Счёт Apă Canal, лей</th><th class="r">Разница, лей</th><th class="r">Квартирам начислено, м³</th></tr>` + rows.map(x => {
+    // по месяцу — карточка: сколько воды прошло через счётчики домов и сравнение денег с платёжкой Apă Canal
+    $('#hw_tab').innerHTML = rows.length ? rows.map(x => {
         const u1 = x.h1 ? x.h1.used : null, u2 = x.h2 ? x.h2.used : null, hs = u1 != null && u2 != null ? r3(u1 + u2) : null;
         const calcL = hs != null && x.price ? Math.round(hs * x.price) : null, bill = x.bill ? x.bill.amount : null;
         const dif = calcL != null && bill != null ? bill - calcL : null;
-        const cell = (h, u) => h ? (u != null ? '<b>' + f3(u) + '</b>' : '<span class="muted">начальное</span>') + '<br><span class="muted">пок. ' + f3(h.reading) + ' · ' + d2(h.read_on) + '</span>' : '—';
-        return `<tr><td><b>${ym(x.month)}</b></td><td class="r">${cell(x.h1, u1)}</td><td class="r">${cell(x.h2, u2)}</td><td class="r"><b>${f3(hs)}</b></td>
-          <td class="r">${x.price ? lei(x.price) : '<span class="muted">нет тарифа</span>'}</td><td class="r"><b>${calcL != null ? lei(calcL) : '—'}</b></td><td class="r"><b>${bill != null ? lei(bill) : '—'}</b></td>
-          <td class="r">${dif == null ? '—' : `<span class="${dif > 0 ? 'bad' : 'okk'}">${dif > 0 ? '+' : dif < 0 ? '−' : ''}${lei(Math.abs(dif))}</span>`}</td>
-          <td class="r">${x.apts != null ? f3(+x.apts) : '—'}</td></tr>`; }).join('') + `</table>
-        <p class="muted" style="font-size:15px">Расход = показание месяца минус показание прошлого месяца. «По счётчикам» = расход × цена воды из тарифов. «Разница» = счёт Apă Canal минус расчёт по счётчикам: красным — Apă Canal выставил больше. «Квартирам начислено» — вода, начисленная квартирам при оплатах в этом месяце (для сравнения; жильцы платят за воду не каждый месяц).</p>`
+        const house = (n, h, u) => `<div class="hwb"><div class="hk">Дом ${n}</div>${h ? (u != null ? `<div class="hv">${f3(u)} м³</div>` : '<div class="hv muted" style="font-size:18px">начальное</div>')
+          + `<div class="hs">показание ${f3(h.reading)} на ${d2(h.read_on)}</div>` : '<div class="hv muted">—</div><div class="hs">не внесено</div>'}</div>`;
+        const res = dif == null ? '<div class="hwr muted">Сравнить пока нельзя: ' + (bill == null ? 'нет суммы счёта Apă Canal' : hs == null ? 'нет расхода по обоим домам (нужно показание и за прошлый месяц)' : 'нет цены воды в тарифах') + '</div>'
+          : dif === 0 ? '<div class="hwr" style="background:#eef7f0;color:#1f7a4d">✓ Счёт Apă Canal совпадает с расчётом по счётчикам</div>'
+          : dif > 0 ? `<div class="hwr" style="background:#fdecec;color:#b91c1c">⚠ Apă Canal выставил на <b>${lei(dif)} лей больше</b>, чем по счётчикам домов</div>`
+          : `<div class="hwr" style="background:#eef7f0;color:#1f7a4d">Apă Canal выставил на <b>${lei(-dif)} лей меньше</b>, чем по счётчикам домов</div>`;
+        return `<div class="hwc"><h3>${ym(x.month)}</h3>
+          <div class="hwl">💧 Расход воды по счётчикам домов</div>
+          <div class="hwg">${house('14/1', x.h1, u1)}${house('14/2', x.h2, u2)}<div class="hwb tot"><div class="hk">Всего</div><div class="hv">${hs != null ? f3(hs) + ' м³' : '—'}</div></div></div>
+          <div class="hwl">💰 Деньги</div>
+          <div class="hwg"><div class="hwb"><div class="hk">По счётчикам</div><div class="hv">${calcL != null ? lei(calcL) + ' лей' : '—'}</div><div class="hs">${hs != null && x.price ? f3(hs) + ' м³ × ' + lei(x.price) + ' лей' : x.price ? '' : 'нет цены воды в тарифах'}</div></div>
+            <div class="hwb"><div class="hk">Счёт Apă Canal</div><div class="hv">${bill != null ? lei(bill) + ' лей' : '—'}</div><div class="hs">${bill != null ? 'из платёжки' : 'не внесён'}</div></div>
+            <div class="hwb"><div class="hk">Квартирам начислено</div><div class="hv">${x.apts != null ? f3(+x.apts) + ' м³' : '—'}</div><div class="hs">при оплатах в этом месяце</div></div></div>
+          ${res}</div>`; }).join('') + `
+        <p class="muted" style="font-size:15px">Расход за месяц = показание месяца минус показание прошлого месяца. «По счётчикам» = расход обоих домов × цена воды из тарифов. «Квартирам начислено» — вода, начисленная квартирам при оплатах в этом месяце; жильцы платят за воду не каждый месяц, поэтому эта цифра только для сравнения.</p>`
       : '<p class="muted">Пока ничего не внесено.</p>';
   };
   if (canWrite) {
