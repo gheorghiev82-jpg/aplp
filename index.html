@@ -625,7 +625,7 @@ async function shareReceipt(pid, apt, btn) {
     if (navigator.canShare && navigator.canShare({ files: [file] })) {
       try { await navigator.share({ files: [file], title: 'Квитанция, кв. ' + apt }); }
       catch (e) { if (e && e.name === 'AbortError') { btn.disabled = false; btn.textContent = old; return; } throw e; }
-      msg.innerHTML = '<b style="color:#1f7a4d">✓ Квитанция отправлена картинкой.</b> Бумажную копию для папки распечатайте позже — напоминание будет на главной.';
+      msg.innerHTML = '<b style="color:#1f7a4d">Окно «Поделиться» закрыто.</b> Программа не видит, дошла ли картинка: проверьте в Telegram, что квитанция пришла в чат жильца. Бумажную копию для папки распечатайте позже — напоминание будет на главной.';
     } else {
       const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; document.body.appendChild(a); a.click(); a.remove();
       msg.innerHTML = '<b style="color:#1f7a4d">✓ Картинка сохранена в «Загрузки».</b> Откройте Telegram и отправьте её жильцу.';
