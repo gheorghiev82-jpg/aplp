@@ -1792,7 +1792,13 @@ async function showReadings(apt, house) {
     else if (canWrite) {
       h += d.meters.map(m => `<label>${esc(m.label)}: прошлое <b>${m.last ?? '—'}</b>${m.month ? ' (' + m.month + ')' : ''}${m.pending ? ` · уже передано <b>${m.pending.value}</b> на ${dmy(m.pending.read_on)}` : ''}</label>
         <input class="rnew must" data-id="${m.id}" data-last="${m.pending ? m.pending.value : (m.last ?? '')}" data-base="${m.last ?? ''}" inputmode="decimal" placeholder="новое показание, м³" style="width:220px">
-        <span class="rm3 muted" style="margin-left:8px"></span>`).join('');
+        <span class="rm3 muted" style="margin-left:8px"></span>
+        ${owner ? `<details class="mfix" data-id="${m.id}" style="margin:6px 0 4px"><summary style="font-size:16px;cursor:pointer;color:#555">✎ исправить прошлое показание (${m.last ?? '—'})</summary>
+          <div style="border:1px solid #f0c36d;background:#fffaf0;border-radius:8px;padding:8px 10px;margin-top:6px">
+          <p class="muted" style="margin:0 0 6px">Только если прошлое показание записано неверно. Старая запись не стирается: рядом сохраняется исправление с причиной. Оплаты и прошлые начисления не меняются. Ожидающие показания меньше нового будут удалены.</p>
+          <label>Правильное прошлое показание, м³</label><input class="mfv" inputmode="decimal" style="width:220px">
+          <label>Причина (обязательно)</label><input class="mfr" style="width:100%" placeholder="например: оплачено по 421 м³">
+          <p><button class="big mfb" style="background:#b54708">Исправить показание</button> <span class="err mfe"></span></p></div></details>` : ''}`).join('');
       h += `<label>Дата показания</label><input id="r_date" type="date" value="${isoOf(new Date())}" max="${isoOf(new Date())}" style="width:200px">
         <label>Комментарий (необязательно)</label><input id="r_com" style="width:100%">
         <p><button class="big green" id="r_save">Записать показание</button> <span class="err" id="r_err"></span></p><div id="r_ok"></div>`;
@@ -1808,6 +1814,20 @@ async function showReadings(apt, house) {
       if (i.value === '' || i.dataset.base === '') return s.textContent = '';
       const v = num(i.value), b = num(i.dataset.base);
       s.innerHTML = v < num(i.dataset.last) ? '<span class="err">меньше прошлого</span>' : 'расход с прошлой оплаты: <b>' + Math.round((v - b) * 1000) / 1000 + '</b> м³';
+    });
+    document.querySelectorAll('details.mfix').forEach(dt => {
+      const btn = dt.querySelector('.mfb'), err = dt.querySelector('.mfe'), v = dt.querySelector('.mfv'), r = dt.querySelector('.mfr');
+      btn.onclick = async () => {
+        err.textContent = '';
+        if (!/^\d+([.,]\d+)?$/.test(v.value.replace(/\s/g, ''))) return err.textContent = 'Введите показание';
+        if (!r.value.trim()) return err.textContent = 'Укажите причину';
+        if (!confirm('Исправить прошлое показание на ' + num(v.value) + ' м³?')) return;
+        btn.disabled = true;
+        const { data: x, error: e } = await sb.rpc('aplp_meter_correct', { p_meter_id: +dt.dataset.id, p_value: num(v.value), p_reason: r.value.trim() });
+        if (e) { btn.disabled = false; return err.textContent = e.message; }
+        await loadApt(); loadLists();
+        $('#r_ok').innerHTML = `<p style="color:#1f7a4d"><b>✓ Прошлое показание исправлено: ${x.old ?? '—'} → ${x.new}.</b>${x.pending_deleted ? ' Удалено ожидающих показаний: ' + x.pending_deleted + '.' : ''}</p>`;
+      };
     });
     if ($('#r_save')) $('#r_save').onclick = async () => {
       const ins = [...document.querySelectorAll('.rnew')].filter(i => i.value.trim() !== '');
