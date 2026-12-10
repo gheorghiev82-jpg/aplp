@@ -513,6 +513,7 @@ function showReceipt(c, r, x) {
   // разложение долга до оплаты: взносы (неоплаченные месяцы) и остальное
   const debt = advOf(c).debt, adv = x.wo || 0;
   const advAfter = r.adv_after != null ? r.adv_after : (c.advance || 0) + (r.surplus || 0);
+  const advBefore = advAfter - (r.surplus || 0) + (r.writeoff || 0);  // аванс жильца до этой оплаты
   const debtAfter = Math.max(0, advAfter - bal), preAfter = Math.max(0, bal - advAfter);
   const pt = c.paid_through || '0000-00';
   const feeLines = (c.lines || []).filter(l => l.t === 'c' && l.s === 'fee' && l.d.slice(0, 7) > pt);
@@ -549,6 +550,7 @@ function showReceipt(c, r, x) {
   const per = r.period_to ? bi(`Perioada: ${roYm(r.period_from)} – ${roYm(r.period_to)}`, `Период: ${ruYm(r.period_from)} – ${ruYm(r.period_to)}`) : bi('Perioada: —', 'Период: —');
   const pay = [
     [bi('Sold la început', 'Остаток на начало'), sgn(startBal)],
+    ...(advBefore >= 1 ? [[bi('Avans anterior', 'Аванс до оплаты'), lei(advBefore) + ' lei']] : []),
     ...extras.map(x => [bi(esc(x.ro), esc(x.ru)), lei(x.amt) + ' lei']),
     [bi('Apă', 'Вода'), lei(r.water || 0) + ' lei', String(m3).replace('.', ',') + ' m³'],
     [bi('Luni de cotizație', 'Мес. взносов'), lei(feePart) + ' lei', x.months || 0],
