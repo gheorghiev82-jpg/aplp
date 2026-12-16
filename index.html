@@ -1584,7 +1584,7 @@ const LIVE = { owner: 'Проживает собственник', tenant: 'Пр
 const EXL = { area: 'Метраж', hoz: 'Хоз. расходы', salub: 'Мусор (Auto salubritate)', repair: 'Pentru reparație', water: 'Вода (сам платит в Apa Canal)' };
 const WMODES = ['Есть счётчик', 'Нет счётчика — 4 м³ на жильца в месяц', 'Нет счётчика — 4 м³ на квартиру в месяц', 'Платит напрямую в Apa Canal'];
 // норма без счётчика: «на квартиру» — не умножается на жильцов
-const WMLAB = { 'Есть счётчик': 'Есть счётчик', 'Нет счётчика — 4 м³ на жильца в месяц': 'Нет счётчика — <b>на каждого жильца</b> (4 м³ × жильцов)', 'Нет счётчика — 4 м³ на квартиру в месяц': 'Нет счётчика — <b>на всю квартиру</b> (4 м³, сколько бы ни жило)', 'Платит напрямую в Apa Canal': 'Платит напрямую в Apa Canal' };
+const WMLAB = { 'Есть счётчик': 'Есть счётчик', 'Нет счётчика — 4 м³ на жильца в месяц': 'Нет счётчика — <b>на каждого жильца</b> (кубы × жильцов)', 'Нет счётчика — 4 м³ на квартиру в месяц': 'Нет счётчика — <b>на всю квартиру</b> (кубы не зависят от числа жильцов)', 'Платит напрямую в Apa Canal': 'Платит напрямую в Apa Canal' };
 const normPerApt = wm => /на квартиру/.test(wm || '');
 const normMult = i => normPerApt(i && i.water_mode) ? 1 : ((i && i.residents) || 1);
 const ymText = n => { const y = Math.floor(n / 12), m = n % 12; return [y ? y + ' ' + (y === 1 ? 'год' : y < 5 ? 'года' : 'лет') : '', m ? m + ' мес.' : ''].filter(String).join(' ') || '0 мес.'; };
@@ -1662,7 +1662,7 @@ async function cardTiles(c, box) {
         <div class="cbtns"><a class="cbtn" href="#apt=${encodeURIComponent(c.apt)}&tab=arch">История платежей</a>${lp ? `<button class="cbtn" id="c_reprint">🖨 Квитанция</button>` : ''}</div></div>
       ${`<div class="ctile" data-k="water">${owner ? '<button class="cedit">✎</button>' : ''}<div class="ck">Вода</div>
         <div class="cv">${meters.length ? meters.map(m => (meters.length > 1 ? `<span style="font-size:14px;font-weight:normal">${esc(m.label)}:</span> ` : '') + String(m.last ?? '—').replace('.', ',') + ' м³').join('<br>') : '—'}</div>
-        <div class="cs">${esc(wm)}${F.water_norm && /Нет/.test(wm) ? (normPerApt(wm) ? ` · ${F.water_norm} м³ в месяц на всю квартиру (не зависит от числа жильцов)` : ` · ${F.water_norm} м³ × ${c.residents || 1} чел. в месяц`) : ''}</div>
+        <div class="cs">${normPerApt(wm) ? 'Нет счётчика' : esc(wm)}${F.water_norm && /Нет/.test(wm) ? (normPerApt(wm) ? ` · ${F.water_norm} м³ в месяц на всю квартиру (не зависит от числа жильцов)` : ` · ${F.water_norm} м³ × ${c.residents || 1} чел. в месяц`) : ''}</div>
         <div class="cbtns"><a class="cbtn" href="#readings=${encodeURIComponent(c.apt)}">История показаний</a>${owner ? `<a class="cbtn" href="#readings=${encodeURIComponent(c.apt)}">＋ Добавить счётчик</a>` : ''}</div></div>`}
       ${tile('seal', 'Пломба и Метрология', mv, `Пломба: <b>${esc(F.seal || '—')}</b><br>${ms}`, bad ? ' bad' : '')}
     </div></section>
