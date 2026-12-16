@@ -220,6 +220,9 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
 const sb = createClient('https://ustghvovjvwvrbqusank.supabase.co', 'sb_publishable_LD99Fa6nAobdPWSNFU-3yA__6FbEF23');
 const $ = (s) => document.querySelector(s);
+// без всплывающих подсказок браузера (старые введённые значения) во всех полях, кроме почты для входа
+const noAC = () => document.querySelectorAll('input:not([type=email]):not([autocomplete]), textarea:not([autocomplete])').forEach(i => i.setAttribute('autocomplete', 'off'));
+new MutationObserver(noAC).observe(document.documentElement, { childList: true, subtree: true });
 // сохранить блок страницы в PDF-файл (без окна печати)
 let PDFLIB = null;
 const loadPdfLib = () => PDFLIB || (PDFLIB = new Promise((ok, no) => {
