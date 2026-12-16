@@ -1892,7 +1892,8 @@ async function showReadings(apt, house) {
           <p><button class="big mfb" style="background:#b54708">Исправить показание</button> <span class="err mfe"></span></p></div></details>` : ''}`).join('');
       h += `<label>Дата показания</label><input id="r_date" type="date" value="${isoOf(new Date())}" max="${isoOf(new Date())}" style="width:200px">
         <label>Комментарий (необязательно)</label><input id="r_com" style="width:100%">
-        <p><button class="big green" id="r_save">Записать показание</button> <span class="err" id="r_err"></span></p><div id="r_ok"></div>`;
+        <p><button class="big green" id="r_save">Записать показание</button>${owner ? ' <button class="big" id="r_old" style="background:#b54708" title="Цифра станет прошлым показанием: следующее новое показание будет считаться от неё">📌 Записать как прошлое</button>' : ''} <span class="err" id="r_err"></span></p>
+        ${owner ? '<p class="muted" style="margin-top:0">«Записать как прошлое» — если жилец назвал показание, от которого надо начинать счёт (старое записано неверно). Оплаты и прошлые начисления не меняются, старая цифра остаётся в истории.</p>' : ''}<div id="r_ok"></div>`;
     }
     if (owner) h += `<details style="margin-top:12px"><summary style="font-size:17px;cursor:pointer">＋ Завести новый счётчик</summary>
         <label>Название (например: Кухня, Ванная)</label><input id="m_label" style="width:260px">
@@ -1920,6 +1921,23 @@ async function showReadings(apt, house) {
         $('#r_ok').innerHTML = `<p style="color:#1f7a4d"><b>✓ Прошлое показание исправлено: ${x.old ?? '—'} → ${x.new}.</b>${x.pending_deleted ? ' Удалено ожидающих показаний: ' + x.pending_deleted + '.' : ''}</p>`;
       };
     });
+    if ($('#r_old')) $('#r_old').onclick = async () => {
+      const ins = [...document.querySelectorAll('.rnew')].filter(i => i.value.trim() !== '');
+      $('#r_err').textContent = '';
+      if (!ins.length) return $('#r_err').textContent = 'Введите показание';
+      if (ins.some(i => isNaN(parseFloat(i.value.replace(',', '.'))) || num(i.value) < 0)) return $('#r_err').textContent = 'Показание: введите число';
+      const NL = String.fromCharCode(10), lab = i => (d.meters.find(m => m.id === +i.dataset.id) || {}).label || 'Счётчик';
+      if (!confirm('Записать как ПРОШЛОЕ показание (от него будет считаться следующая оплата)?' + NL + ins.map(i => lab(i) + ': ' + (i.dataset.base || '—') + ' → ' + num(i.value)).join(NL))) return;
+      $('#r_old').disabled = true; $('#r_save').disabled = true;
+      const done = [];
+      for (const i of ins) {
+        const { data: x, error: e } = await sb.rpc('aplp_meter_correct', { p_meter_id: +i.dataset.id, p_value: num(i.value), p_reason: 'Записано как прошлое показание ' + dmy($('#r_date').value) + ($('#r_com').value.trim() ? ': ' + $('#r_com').value.trim() : '') });
+        if (e) { $('#r_old').disabled = false; $('#r_save').disabled = false; return $('#r_err').textContent = lab(i) + ': ' + e.message; }
+        done.push(lab(i) + ': ' + (x.old ?? '—') + ' → ' + x.new + (x.pending_deleted ? ' (удалено ожидающих: ' + x.pending_deleted + ')' : ''));
+      }
+      await loadApt(); loadLists();
+      $('#r_ok').innerHTML = '<p style="color:#1f7a4d"><b>✓ Записано как прошлое.</b> ' + esc(done.join('; ')) + '. Теперь вносите новое показание — разница посчитается от этой цифры.</p>';
+    };
     if ($('#r_save')) $('#r_save').onclick = async () => {
       const ins = [...document.querySelectorAll('.rnew')].filter(i => i.value.trim() !== '');
       $('#r_err').textContent = '';
