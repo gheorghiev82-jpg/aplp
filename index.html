@@ -750,6 +750,33 @@ const isoOf = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
 const BILLS = [1000, 500, 200, 100, 50, 20, 10, 5, 1];
 let BQ = {}; try { BQ = JSON.parse(localStorage.getItem('aplp_bills') || '{}') || {}; } catch (e) { BQ = {}; }
 
+// окно с вопросом и кнопками Да / Нет
+function askYesNo(html) {
+  return new Promise(res => {
+    const w = document.createElement('div');
+    w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+    w.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px 22px;max-width:560px;width:100%;font-size:19px;line-height:1.4;box-shadow:0 10px 40px rgba(0,0,0,.3)">${html}
+      <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:18px"><button class="big" data-a="0" style="background:#fff;color:#1f2937;border:1px solid #b8c0cc">Нет</button><button class="big green" data-a="1">Да</button></div></div>`;
+    w.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { w.remove(); res(b.dataset.a === '1'); });
+    document.body.appendChild(w);
+  });
+}
+// перед закрытием: есть ли оплаты в программе за более ранние незакрытые дни
+async function cashOpenCheck(from) {
+  const st = new Date(from + 'T12:00:00'); st.setDate(st.getDate() - 120);
+  const f = isoOf(st), dayBefore = new Date(from + 'T12:00:00'); dayBefore.setDate(dayBefore.getDate() - 1);
+  const t = isoOf(dayBefore);
+  if (t < f) return true;
+  const [c, j] = await Promise.all([sb.rpc('aplp_cash', { p_from: f, p_to: t }), sb.rpc('aplp_journal', { p_from: f, p_to: t, p_apt: '' })]);
+  if (c.error || j.error) return askYesNo('Не удалось проверить прошлые дни: ' + esc((c.error || j.error).message) + '<br>Всё равно закрыть?');
+  const shut = new Set(((c.data || {}).closed || []).map(x => x.day)), by = {};
+  (j.data || []).filter(p => p.source !== 'import' && !shut.has(p.paid_on)).forEach(p => {
+    const x = by[p.paid_on] = by[p.paid_on] || { n: 0, sum: 0 }; if (p.amount > 0 && !p.reversed) x.n++; x.sum += p.amount; });
+  const days = Object.keys(by).filter(k => by[k].n > 0).sort();
+  if (!days.length) return true;
+  return askYesNo('⚠ <b>Есть оплаты за прошлые дни, которые ещё не закрыты:</b><br>' + days.map(k => '• ' + dmy(k) + ' — оплат: ' + by[k].n + ', ' + lei(by[k].sum) + ' лей').join('<br>') +
+    '<br><br>Они <b>не войдут</b> в это закрытие. Чтобы закрыть их, выберите неделю кнопкой «🗓 Закрыть неделю».<br><br><b>Вы уверены, что хотите закрыть без них?</b>');
+}
 async function showCash(from, to, apt) {
   const today = isoOf(new Date());
   from = from || today; to = to || from; apt = apt || '';
@@ -759,7 +786,8 @@ async function showCash(from, to, apt) {
         <label class="muted">По<br><input type="date" id="c_to" value="${to}" style="font-size:17px;padding:8px"></label>
         <label class="muted">Квартира<br><input id="c_apt" value="${esc(apt)}" placeholder="все" style="width:90px;font-size:17px;padding:8px"></label>
         <button class="big" data-q="t">Сегодня</button><button class="big" data-q="w">Неделя</button><button class="big" data-q="m">Этот месяц</button>
-      </div></div>
+        <button class="big" id="c_wk" style="background:#f59e0b;box-shadow:0 0 0 4px #fde68a">🗓 Закрыть неделю</button>
+      </div><div id="c_wkp"></div></div>
     <div class="box"><div class="muted">Собрано ${from === to ? 'за ' + dmy(from) : 'с ' + dmy(from) + ' по ' + dmy(to)}${apt ? ' · кв. ' + esc(apt) : ''}</div>
       <div class="big-sum adv" id="c_tot">…</div><div class="muted" id="c_cnt"></div><div id="c_close"></div></div>
     <div class="box" id="c_list">Загружаю…</div>
@@ -779,6 +807,22 @@ async function showCash(from, to, apt) {
     if (b.dataset.q === 'w') { d.setDate(d.getDate() - (d.getDay() - 4 + 7) % 7); const f = isoOf(d); d.setDate(d.getDate() + 6); go(f, isoOf(d)); }
     if (b.dataset.q === 'm') go(today.slice(0, 8) + '01', today);
   });
+  // выбор недели для закрытия (неделя кассы: четверг — среда)
+  $('#c_wk').onclick = async () => {
+    const box = $('#c_wkp');
+    if (box.innerHTML) { box.innerHTML = ''; return; }
+    box.innerHTML = '<p class="muted">Загружаю недели…</p>';
+    const d = new Date(); d.setDate(d.getDate() - (d.getDay() - 4 + 7) % 7);
+    const W = [];
+    for (let i = 0; i < 8; i++) { const f = new Date(d); f.setDate(d.getDate() - 7 * i); const t = new Date(f); t.setDate(f.getDate() + 6); W.push([isoOf(f), isoOf(t)]); }
+    const res = await Promise.all(W.map(([f, t]) => sb.rpc('aplp_cash', { p_from: f, p_to: t })));
+    box.innerHTML = '<p style="margin:10px 0 6px"><b>Выберите неделю</b> (с четверга по среду):</p>' + W.map(([f, t], i) => {
+      const c = res[i].data || {}, open = c.open_days > 0 && f <= today;
+      const st = f > today ? '<span class="muted">ещё не наступила</span>' : open ? `<b style="color:#b45309">не закрыта: ${c.open_days} дн., к сдаче ${lei(c.open_total)} лей</b>` : '<b style="color:#1f7a4d">✓ закрыта</b>';
+      return `<button class="wkpick" data-f="${f}" data-t="${t}" style="display:block;width:100%;text-align:left;margin:4px 0;font-size:18px;padding:10px 14px;border-radius:10px;cursor:pointer;border:2px solid ${open ? '#f59e0b' : '#cbd5e1'};background:${open ? '#fffbeb' : '#fff'}">Чт ${dmy(f)} — Ср ${dmy(t)}${i === 0 ? ' (текущая)' : ''} · собрано ${lei(c.total || 0)} лей · ${st}</button>`;
+    }).join('');
+    box.querySelectorAll('.wkpick').forEach(b => b.onclick = () => go(b.dataset.f, b.dataset.t));
+  };
   // счётчик купюр
   const billsSum = () => BILLS.reduce((a, d) => a + d * (parseInt(BQ[d] || 0, 10) || 0), 0);
   const upd = () => {
@@ -830,7 +874,8 @@ async function showCash(from, to, apt) {
     else if (ME && ['owner', 'cashier'].includes(ME.role)) {
       $('#c_close').innerHTML = `<p><button class="big green" id="c_do">Закрыть кассу за ${dmy(from)}</button></p><p class="err" id="c_msg"></p>`;
       $('#c_do').onclick = async () => {
-        if (!confirm('Закрыть кассу за ' + dmy(from) + ' на сумму ' + lei(d.total) + ' лей? Отменить закрытие нельзя.')) return;
+        if (!await cashOpenCheck(from)) return;
+        if (!await askYesNo('Закрыть кассу за <b>' + dmy(from) + '</b> на сумму <b>' + lei(d.total) + ' лей</b>?<br>Отменить закрытие нельзя.')) return;
         $('#c_do').disabled = true;
         const { error: e } = await sb.rpc('aplp_close_day', { p_day: from, p_bills: null, p_note: '' });
         if (e) { $('#c_do').disabled = false; $('#c_msg').textContent = e.message; return; }
@@ -855,7 +900,8 @@ async function showCash(from, to, apt) {
     $('#c_close').innerHTML = h;
     if ($('#c_pdo')) {
       $('#c_pdo').onclick = async () => {
-        if (!confirm('Закрыть кассу за ' + dmy(from) + '–' + dmy(endS) + ' на сумму ' + lei(d.open_total) + ' лей? Отменить закрытие нельзя.')) return;
+        if (!await cashOpenCheck(from)) return;
+        if (!await askYesNo('Закрыть кассу за <b>' + dmy(from) + '–' + dmy(endS) + '</b> на сумму <b>' + lei(d.open_total) + ' лей</b>?<br>Отменить закрытие нельзя.')) return;
         $('#c_pdo').disabled = true;
         const { error: e } = await sb.rpc('aplp_close_period', { p_from: from, p_to: to, p_bills: null, p_note: '' });
         if (e) { $('#c_pdo').disabled = false; $('#c_pmsg').textContent = e.message; return; }
