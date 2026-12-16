@@ -124,6 +124,11 @@
   .calbox td.td.dg, .calbox td.td.de, .calbox td.td.db { outline:3px solid #1a56b8; outline-offset:-3px; background:#1a56b8; color:#fff; }
   .calbox .dlg2 { display:flex; gap:6px; justify-content:center; margin-top:4px; font-size:13px; } .calbox .dlg2 span { padding:2px 8px; border-radius:6px; font-weight:bold; }
   .calbox .dlg2 .dg { background:#dcfce7; color:#166534; } .calbox .dlg2 .de { background:#dbeafe; color:#1e40af; } .calbox .dlg2 .db { background:#f3e8ff; color:#6b21a8; }
+  .calbox .dcnt { text-align:center; font-size:13px; color:var(--muted); margin-top:4px; }
+  .calbox .dpan { margin-top:6px; padding:8px; border:2px solid #1a56b8; border-radius:10px; background:#f8fbff; font-size:15px; }
+  .calbox .dbt { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-top:6px; }
+  .calbox .dbt button { font-size:15px; padding:5px 10px; border-radius:8px; border:1px solid #1a56b8; background:#fff; color:#1a56b8; cursor:pointer; }
+  .calbox .dbt button.on { background:#1a56b8; color:#fff; } .calbox .dbt input { flex:1; min-width:0; font-size:15px; padding:5px 8px; }
   .calbox .cf { display:flex; justify-content:space-between; align-items:center; margin-top:4px; font-size:14px; color:var(--muted); }
   .calbox .cf button { font-size:15px; padding:4px 10px; border-radius:8px; border:1px solid #1a56b8; background:#fff; color:#1a56b8; cursor:pointer; }
   .calcbox .cd { background:#f3f6fb; border:1px solid #cfd8e6; border-radius:10px; padding:6px 10px; text-align:right; margin-bottom:8px; }
@@ -959,15 +964,40 @@ async function planColors() {
 }
 
 // ---------- календарь на главной (неделя с понедельника) ----------
-// График по средам: 16.12.2026 — Григорьев, дальше через среду Георгиев; последняя среда месяца — вдвоём (в очереди не считается)
-const DUTY0 = new Date(2026, 11, 16, 12);
-function dutyOf(ds) {
+// График по средам с 16.12.2026: первая смена — Григорьев. Последняя среда месяца — вдвоём (в очереди не считается).
+// Замены хранятся в базе (aplp_duty_list). После замены график пересчитывается: следующую смену получает тот, у кого смен меньше.
+const DUTY0 = new Date(2026, 11, 16, 12), DUTY0S = '2026-12-16';
+const isLastW = x => { const y = new Date(x); y.setDate(x.getDate() + 7); return y.getMonth() !== x.getMonth(); };
+function dutyOld(ds) { // до 16.12.2026 — простая очередь назад
   const d = new Date(ds + 'T12:00:00'); if (d.getDay() !== 3) return null;
-  const isLast = x => { const y = new Date(x); y.setDate(x.getDate() + 7); return y.getMonth() !== x.getMonth(); };
-  if (isLast(d)) return 'db';
-  const st = d >= DUTY0 ? 1 : -1, w = new Date(DUTY0); let n = 0;
-  for (let i = 0; i < 3000 && isoOf(w) !== ds; i++) { w.setDate(w.getDate() + 7 * st); if (!isLast(w)) n++; }
+  if (isLastW(d)) return 'db';
+  const w = new Date(DUTY0); let n = 0;
+  for (let i = 0; i < 3000 && isoOf(w) !== ds; i++) { w.setDate(w.getDate() - 7); if (!isLastW(w)) n++; }
   return n % 2 === 0 ? 'dg' : 'de';
+}
+function dutySched(until) { // все среды с 16.12.2026 до until: код смены, замена или нет, счётчики смен
+  const OV = (window.DUTYO || {}).cur || {}, m = {}, ov = {}, cnt = { dg: 0, de: 0 }; let prev = null;
+  const w = new Date(DUTY0);
+  for (let i = 0; i < 3000; i++) {
+    const ds = isoOf(w); if (ds > until) break;
+    let a = OV[ds];
+    if (a) ov[ds] = 1;
+    else if (isLastW(w)) a = 'db';
+    else if (cnt.dg !== cnt.de) a = cnt.dg < cnt.de ? 'dg' : 'de';
+    else a = prev === 'dg' ? 'de' : 'dg';
+    if (a === 'dg') cnt.dg++; else if (a === 'de') cnt.de++; else { cnt.dg++; cnt.de++; }
+    if (a !== 'db') prev = a;
+    m[ds] = a; w.setDate(w.getDate() + 7);
+  }
+  return { m, ov, cnt };
+}
+function dutyOf(ds) {
+  if (ds < DUTY0S) return dutyOld(ds);
+  return new Date(ds + 'T12:00:00').getDay() === 3 ? dutySched(ds).m[ds] : null;
+}
+async function dutyLoad() {
+  const { data, error } = await sb.rpc('aplp_duty_list');
+  if (!error && data) { window.DUTYO = data; drawCal(); }
 }
 const DUTYN = { dg: 'Григорьев', de: 'Георгиев', db: 'вдвоём' }, DUTYS = { dg: 'Григ.', de: 'Георг.', db: 'оба' };
 let CALM = null; // первое число показанного месяца
@@ -977,7 +1007,10 @@ function drawCal() {
   if (!CALM) CALM = new Date(now.getFullYear(), now.getMonth(), 1);
   const MN = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
   const rem = {}; (window.MYT || []).forEach(u => { if (u.remind_on) (rem[u.remind_on] = rem[u.remind_on] || []).push(u.text); });
+  if (window.DUTYO === undefined) { window.DUTYO = null; dutyLoad(); }
   const d = new Date(CALM); d.setDate(1 - (CALM.getDay() + 6) % 7);
+  const lastShown = new Date(d); lastShown.setDate(d.getDate() + 41);
+  const SCH = dutySched(isoOf(lastShown) > todayS ? isoOf(lastShown) : todayS), CNT = dutySched(todayS).cnt;
   let rows = '';
   for (let w = 0; w < 6; w++) {
     rows += '<tr>';
@@ -987,9 +1020,10 @@ function drawCal() {
       if (i >= 5) c.push('we');
       if (ds === todayS) c.push('td');
       if (rem[ds]) c.push('rm');
-      const du = dutyOf(ds); if (du) c.push(du);
-      const tl = (du ? 'Работает: ' + (du === 'db' ? 'Георгиев и Григорьев (вдвоём)' : DUTYN[du] + ' Алексей') + '. ' : '') + (rem[ds] ? 'Напоминания: ' + rem[ds].join('; ') : 'Нажмите, чтобы записать напоминание на ' + dmy(ds));
-      rows += `<td class="${c.join(' ')}" data-d="${ds}" title="${esc(tl)}">${d.getDate()}${du ? `<small>${DUTYS[du]}</small>` : ''}</td>`;
+      const du = ds < DUTY0S ? dutyOld(ds) : SCH.m[ds] || null; if (du) c.push(du);
+      const dx = !!SCH.ov[ds];
+      const tl = (du ? 'Работает: ' + (du === 'db' ? 'Георгиев и Григорьев (вдвоём)' : DUTYN[du] + ' Алексей') + (dx ? ' (замена)' : '') + '. Нажмите, чтобы поменять смену. ' : '') + (rem[ds] ? 'Напоминания: ' + rem[ds].join('; ') : 'Нажмите, чтобы записать напоминание на ' + dmy(ds));
+      rows += `<td class="${c.join(' ')}" data-d="${ds}" title="${esc(tl)}">${d.getDate()}${du ? `<small>${DUTYS[du]}${dx ? ' ✎' : ''}</small>` : ''}</td>`;
       d.setDate(d.getDate() + 1);
     }
     rows += '</tr>';
@@ -998,14 +1032,42 @@ function drawCal() {
   box.innerHTML = `<div class="ch"><button id="cal_p" title="Предыдущий месяц">‹</button><b>📅 ${MN[CALM.getMonth()]} ${CALM.getFullYear()}</b><button id="cal_n" title="Следующий месяц">›</button></div>
     <table><tr><th>Пн</th><th>Вт</th><th>Ср</th><th>Чт</th><th>Пт</th><th class="we">Сб</th><th class="we">Вс</th></tr>${rows}</table>
     <div class="dlg2"><span class="dg">Григорьев</span><span class="de">Георгиев</span><span class="db">вдвоём</span></div>
+    <div class="dcnt">Смен с 16.12.2026 по сегодня: <b>Григорьев ${CNT.dg}</b> · <b>Георгиев ${CNT.de}</b></div>
+    <div id="dpan"></div>
     <div class="cf"><span>Сегодня: ${dmy(todayS)}, ${DN[now.getDay()]}</span><button id="cal_t">Сегодня</button></div>`;
   $('#cal_p').onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() - 1, 1); drawCal(); };
   $('#cal_n').onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() + 1, 1); drawCal(); };
   $('#cal_t').onclick = () => { CALM = null; drawCal(); };
   box.querySelectorAll('td[data-d]').forEach(td => td.onclick = () => {
+    if (td.dataset.d >= DUTY0S && new Date(td.dataset.d + 'T12:00:00').getDay() === 3) return dutyPanel(td.dataset.d, SCH);
     const b = $('#tadd_btn'); if (!b) return;
     b.click(); if ($('#tadd_dt')) $('#tadd_dt').value = td.dataset.d;
     $('#tadd').scrollIntoView({ block: 'center' });
+  });
+}
+
+function dutyPanel(ds, SCH) {
+  const p = $('#dpan'); if (!p) return;
+  const cur = SCH.m[ds], ov = !!SCH.ov[ds], NM = { dg: 'Григорьев', de: 'Георгиев', db: 'вдвоём' };
+  const lg = ((window.DUTYO || {}).log || []).filter(x => x.day === ds);
+  const B = (k, t) => `<button data-dw="${k}"${cur === k && ov ? ' class="on"' : ''}>${t}</button>`;
+  p.innerHTML = `<div class="dpan"><b>Среда ${dmy(ds)}</b> — ${cur === 'db' ? 'работают вдвоём' : 'работает ' + NM[cur]}${ov ? ' <span class="muted">(замена)</span>' : ' <span class="muted">(по графику)</span>'}
+    <div class="dbt">Кто выходит: ${B('dg', 'Григорьев')}${B('de', 'Георгиев')}${B('db', 'Вдвоём')}${ov ? '<button data-dw="auto">↺ По графику</button>' : ''}</div>
+    <div class="dbt"><input id="dnote" maxlength="200" placeholder="Причина замены (можно не писать)"></div>
+    <div class="muted" style="font-size:13px">После замены следующие среды пересчитаются так, чтобы смен у обоих стало поровну.</div>
+    ${lg.length ? '<div style="font-size:13px;margin-top:4px">' + lg.map(x => `• ${esc(x.at)} — ${esc(x.by || '')}: ${x.who === 'auto' ? 'вернул(а) по графику' : esc(NM[x.who])}${x.note ? ' (' + esc(x.note) + ')' : ''}`).join('<br>') + '</div>' : ''}
+    <div class="dbt"><span id="dmsg"></span><button id="dtask">📝 Напоминание на этот день</button><button id="dclose">Закрыть</button></div></div>`;
+  $('#dclose').onclick = () => { p.innerHTML = ''; };
+  $('#dtask').onclick = () => { const b = $('#tadd_btn'); if (!b) { $('#dmsg').textContent = 'Напоминания добавляются на главной странице'; return; }
+    b.click(); if ($('#tadd_dt')) $('#tadd_dt').value = ds; $('#tadd').scrollIntoView({ block: 'center' }); };
+  p.querySelectorAll('[data-dw]').forEach(b => b.onclick = async () => {
+    const w = b.dataset.dw;
+    if (!confirm(w === 'auto' ? 'Вернуть среду ' + dmy(ds) + ' по графику?' : 'Записать: ' + dmy(ds) + ' выходит ' + NM[w] + '?')) return;
+    p.querySelectorAll('button').forEach(x => x.disabled = true);
+    const { error } = await sb.rpc('aplp_duty_set', { p_day: ds, p_who: w, p_note: $('#dnote').value });
+    if (error) { p.querySelectorAll('button').forEach(x => x.disabled = false); $('#dmsg').innerHTML = '<span class="err">' + esc(error.message) + '</span>'; return; }
+    await dutyLoad(); dutyPanel(ds, dutySched(isoOf(new Date(new Date(ds + 'T12:00:00').getTime() + 864e5 * 60))));
+    if ($('#dmsg')) $('#dmsg').innerHTML = '<span style="color:#166534">✓ Записано</span>';
   });
 }
 
