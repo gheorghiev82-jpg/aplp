@@ -1202,7 +1202,7 @@ function hwCards(rows, wc) {
           <div class="hwl">💰 Деньги</div>
           <div class="hwg"><div class="hwb"><div class="hk">По счётчикам</div><div class="hv">${calcL != null ? lei(calcL) + ' лей' : '—'}</div><div class="hs">${hs != null && x.price ? f3(hs) + ' м³ × ' + lei(x.price) + ' лей' : x.price ? '' : 'нет цены воды в тарифах'}</div></div>
             <div class="hwb"><div class="hk">Счёт Apă Canal</div><div class="hv">${bill != null ? lei(bill) + ' лей' : '—'}</div><div class="hs">${bill != null ? 'из платёжки' : 'не внесён'}</div></div>
-            ${(c => `<div class="hwb"><div class="hk">Оплачено жильцами за воду в этом месяце</div><div class="hv">${c ? f3(+c.m3) + ' м³' : '—'}</div><div class="hs">${c ? lei(c.lei) + ' лей · ' + c.n + ' кв.' : 'оплат за воду не было'}</div></div>`)(wc[String(x.month).slice(0, 7)])}</div>
+            ${(c => `<div class="hwb"><div class="hk">Оплачено жильцами за воду за ${ym(x.month).toLowerCase().split(' ')[0]}</div><div class="hv">${c ? f3(+c.m3) + ' м³' : '—'}</div><div class="hs">${c ? lei(c.lei) + ' лей · ' + c.n + ' кв.' : 'оплат за воду не было'}</div></div>`)(wc[String(x.month).slice(0, 7)])}</div>
           ${res}</div>`; }).join('') + `
         <p class="muted" style="font-size:15px">Расход за месяц = показание месяца минус показание прошлого месяца. «По счётчикам» = расход обоих домов × цена воды из тарифов. «Оплачено жильцами за воду» — кубы и деньги за воду из оплат, принятых в этом месяце в программе (перенос из старой таблицы не считается). Жильцы платят за воду не каждый месяц и иногда сразу за несколько, поэтому с расходом домов за месяц эту цифру напрямую не сравнивать.</p>`
       : '<p class="muted">Пока ничего не внесено.</p>';
