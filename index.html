@@ -1032,7 +1032,7 @@ function drawCal() {
   box.innerHTML = `<div class="ch"><button id="cal_p" title="Предыдущий месяц">‹</button><b>📅 ${MN[CALM.getMonth()]} ${CALM.getFullYear()}</b><button id="cal_n" title="Следующий месяц">›</button></div>
     <table><tr><th>Пн</th><th>Вт</th><th>Ср</th><th>Чт</th><th>Пт</th><th class="we">Сб</th><th class="we">Вс</th></tr>${rows}</table>
     <div class="dlg2"><span class="dg">Григорьев</span><span class="de">Георгиев</span><span class="db">вдвоём</span></div>
-    <div class="dcnt">Смен с 16.12.2026 по сегодня: <b>Григорьев ${CNT.dg}</b> · <b>Георгиев ${CNT.de}</b></div>
+    <div class="dcnt">Смен с 16.12.2026: <b style="white-space:nowrap">Григорьев ${CNT.dg}</b> · <b style="white-space:nowrap">Георгиев ${CNT.de}</b></div>
     <div id="dpan"></div>
     <div class="cf"><span>Сегодня: ${dmy(todayS)}, ${DN[now.getDay()]}</span><button id="cal_t">Сегодня</button></div>`;
   $('#cal_p').onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() - 1, 1); drawCal(); };
