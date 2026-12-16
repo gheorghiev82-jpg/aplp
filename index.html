@@ -433,7 +433,7 @@ async function showPay(c) {
   const unpaid = c.unpaid_months || 0;
   const payer = (c.people || [])[0]?.name || '';
   const noMeter = !info.meters.length && info.norm;
-  const normM = Math.round(num(info.norm) * (info.residents || 1) * 1000) / 1000;  // кубов в месяц по норме
+  const normM = Math.round(num(info.norm) * normMult(info) * 1000) / 1000;  // кубов в месяц по норме
   let normTouched = false;
   body.innerHTML = `<div class="pay">
     <h3 style="margin-top:0">Приём оплаты · кв. ${esc(c.apt)}</h3>
@@ -443,7 +443,7 @@ async function showPay(c) {
     <div class="line"><span>Оплачено по</span><b>${ym(c.paid_through)}</b></div>
     ${info.meters.map(m => `<label>Вода: ${esc(m.label)} (прошлое ${m.last ?? '—'}${m.month ? ', ' + m.month : ''}${m.pending != null ? '; передано заранее ' + m.pending_on : ''})</label>
       <input class="rd must" data-id="${m.id}" data-last="${m.last ?? ''}" value="${m.pending ?? ''}" inputmode="decimal" placeholder="новое показание">`).join('')}
-    ${noMeter ? `<label>Вода без счётчика, м³ <span class="muted" style="font-weight:normal">— по норме ${esc(info.norm)} м³ × ${info.residents || 1} чел. = ${normM} м³ в месяц; можно вписать другое число</span></label><input id="norm" class="must" inputmode="decimal" value="${Math.round(normM * unpaid * 1000) / 1000}">` : ''}
+    ${noMeter ? `<label>Вода без счётчика, м³ <span class="muted" style="font-weight:normal">— по норме ${normPerApt(info.water_mode) ? esc(info.norm) + ' м³ на квартиру' : esc(info.norm) + ' м³ × ' + (info.residents || 1) + ' чел. = ' + normM + ' м³'} в месяц; можно вписать другое число</span></label><input id="norm" class="must" inputmode="decimal" value="${Math.round(normM * unpaid * 1000) / 1000}">` : ''}
     ${info.water_mode && /напрямую/.test(info.water_mode) ? '<p class="muted">Воду платит напрямую в Apa Canal.</p>' : ''}
     <label>Сколько месяцев взносов оплачивает</label><input id="months" inputmode="numeric" value="${unpaid}">
     <div class="line"><span>Вода</span><b id="w">0,00</b></div>
@@ -556,7 +556,7 @@ function showReceipt(c, r, x) {
   const m3 = r.water_m3 || 0;
   const wm = info.water_mode || '';
   const wline = /напрямую/.test(wm) ? 'direct la Apa Canal / напрямую в Apa Canal'
-    : !info.meters?.length && info.norm ? 'fără contor / без счётчика: ' + (num(info.norm) * (info.residents || 1)) + ' m³/lună / м³/мес'
+    : !info.meters?.length && info.norm ? 'fără contor / без счётчика: ' + (num(info.norm) * normMult(info)) + ' m³/lună / м³/мес' + (normPerApt(wm) ? ' (pe apartament / на квартиру)' : '')
     : (x.readings || []).map(m => (x.readings.length > 1 ? esc(m.label) + ' ' : '') + m.value).join(', ') + ' m³';
   const ar = info.area ? ` (${String(info.area).replace('.', ',')} m² × ${lei(fi.rate || 0)})` : '';
   const feeRows = [
@@ -699,7 +699,7 @@ async function showStatement(apt) {
   const other = Math.max(0, debt - fees - extras.reduce((a, x) => a + x.amt, 0));
   const wm = (info && info.water_mode) || '', ms = (info && info.meters) || [];
   const wline = /напрямую/.test(wm) ? 'direct la Apa Canal / напрямую в Apa Canal'
-    : !ms.length && info && info.norm ? 'fără contor / без счётчика: ' + (num(info.norm) * (info.residents || 1)) + ' m³/lună / м³/мес'
+    : !ms.length && info && info.norm ? 'fără contor / без счётчика: ' + (num(info.norm) * normMult(info)) + ' m³/lună / м³/мес' + (normPerApt(wm) ? ' (pe apartament / на квартиру)' : '')
     : ms.filter(m => m.last != null).map(m => (ms.length > 1 ? esc(m.label) + ' ' : '') + m.last + ' m³' + (m.month ? ' (' + mmyy(m.month) + ')' : '')).join(', ') || '—';
   const ar = info && info.area ? ` (${String(info.area).replace('.', ',')} m² × ${lei(fi.rate || 0)})` : '';
   const rowsFee = [
@@ -1582,7 +1582,10 @@ async function showReports(kind, arg) {
 // ---------- карточка: плитки как в старой программе ----------
 const LIVE = { owner: 'Проживает собственник', tenant: 'Проживает съёмщик', relative: 'Проживает родственник', none: 'Никто не проживает' };
 const EXL = { area: 'Метраж', hoz: 'Хоз. расходы', salub: 'Мусор (Auto salubritate)', repair: 'Pentru reparație', water: 'Вода (сам платит в Apa Canal)' };
-const WMODES = ['Есть счётчик', 'Нет счётчика — 4 м³ на жильца в месяц', 'Платит напрямую в Apa Canal'];
+const WMODES = ['Есть счётчик', 'Нет счётчика — 4 м³ на жильца в месяц', 'Нет счётчика — 4 м³ на квартиру в месяц', 'Платит напрямую в Apa Canal'];
+// норма без счётчика: «на квартиру» — не умножается на жильцов
+const normPerApt = wm => /на квартиру/.test(wm || '');
+const normMult = i => normPerApt(i && i.water_mode) ? 1 : ((i && i.residents) || 1);
 const ymText = n => { const y = Math.floor(n / 12), m = n % 12; return [y ? y + ' ' + (y === 1 ? 'год' : y < 5 ? 'года' : 'лет') : '', m ? m + ' мес.' : ''].filter(String).join(' ') || '0 мес.'; };
 async function cardTiles(c, box) {
   const { data: d, error } = await sb.rpc('aplp_card_more', { p_apt: c.apt });
@@ -1658,7 +1661,7 @@ async function cardTiles(c, box) {
         <div class="cbtns"><a class="cbtn" href="#apt=${encodeURIComponent(c.apt)}&tab=arch">История платежей</a>${lp ? `<button class="cbtn" id="c_reprint">🖨 Квитанция</button>` : ''}</div></div>
       ${`<div class="ctile" data-k="water">${owner ? '<button class="cedit">✎</button>' : ''}<div class="ck">Вода</div>
         <div class="cv">${meters.length ? meters.map(m => (meters.length > 1 ? `<span style="font-size:14px;font-weight:normal">${esc(m.label)}:</span> ` : '') + String(m.last ?? '—').replace('.', ',') + ' м³').join('<br>') : '—'}</div>
-        <div class="cs">${esc(wm)}${F.water_norm && /Нет/.test(wm) ? ` · ${F.water_norm} м³ × ${c.residents || 1} чел. в месяц` : ''}</div>
+        <div class="cs">${esc(wm)}${F.water_norm && /Нет/.test(wm) ? (normPerApt(wm) ? ` · ${F.water_norm} м³ в месяц на всю квартиру (не зависит от числа жильцов)` : ` · ${F.water_norm} м³ × ${c.residents || 1} чел. в месяц`) : ''}</div>
         <div class="cbtns"><a class="cbtn" href="#readings=${encodeURIComponent(c.apt)}">История показаний</a>${owner ? `<a class="cbtn" href="#readings=${encodeURIComponent(c.apt)}">＋ Добавить счётчик</a>` : ''}</div></div>`}
       ${tile('seal', 'Пломба и Метрология', mv, `Пломба: <b>${esc(F.seal || '—')}</b><br>${ms}`, bad ? ' bad' : '')}
     </div></section>
@@ -1724,7 +1727,7 @@ async function cardTiles(c, box) {
         inp('e_ba', 'На сколько, лей', '', 'inputmode="decimal"') + inp('e_br', 'Причина (обязательно, попадёт в расшифровку долга)', ''),
       async () => { const s = +(box.querySelector('[name=e_bs]:checked').value), v = num($('#e_ba').value);
         if (!v) return 'Укажите сумму'; const { error: e } = await sb.rpc('aplp_balance_fix', { p_apt: c.apt, p_amount: s * v, p_reason: $('#e_br').value }); return e ? e.message : null; }),
-    water: () => form('water', `<label>Учёт воды<select id="e_wm" style="font-size:16px;padding:6px">${WMODES.map(m => `<option${m === F.water_mode ? ' selected' : ''}>${m}</option>`).join('')}</select></label>` + inp('e_wn', 'Кубов на жильца в месяц (без счётчика)', F.water_norm || '4', 'inputmode="decimal"') + inp('e_ww', 'Пояснение', ''),
+    water: () => form('water', `<label>Учёт воды<select id="e_wm" style="font-size:16px;padding:6px">${WMODES.map(m => `<option${m === F.water_mode ? ' selected' : ''}>${m}</option>`).join('')}</select></label>` + inp('e_wn', 'Кубов в месяц без счётчика (на жильца или на квартиру — как выбрано выше)', F.water_norm || '4', 'inputmode="decimal"') + inp('e_ww', 'Пояснение', ''),
       () => edit('water_mode', { mode: $('#e_wm').value, norm: $('#e_wn').value, why: $('#e_ww').value })),
     seal: () => form('seal', inp('e_s', 'Номер пломбы', F.seal) + inp('e_md', 'Дата поверки счётчика (дд.мм.гггг)', F.metro_date, 'placeholder="20.03.2026"'),
       () => edit('seal', { seal: $('#e_s').value, metro_date: $('#e_md').value.trim() })) };
