@@ -1584,6 +1584,7 @@ const LIVE = { owner: 'Проживает собственник', tenant: 'Пр
 const EXL = { area: 'Метраж', hoz: 'Хоз. расходы', salub: 'Мусор (Auto salubritate)', repair: 'Pentru reparație', water: 'Вода (сам платит в Apa Canal)' };
 const WMODES = ['Есть счётчик', 'Нет счётчика — 4 м³ на жильца в месяц', 'Нет счётчика — 4 м³ на квартиру в месяц', 'Платит напрямую в Apa Canal'];
 // норма без счётчика: «на квартиру» — не умножается на жильцов
+const WMLAB = { 'Есть счётчик': 'Есть счётчик', 'Нет счётчика — 4 м³ на жильца в месяц': 'Нет счётчика — <b>на каждого жильца</b> (4 м³ × жильцов)', 'Нет счётчика — 4 м³ на квартиру в месяц': 'Нет счётчика — <b>на всю квартиру</b> (4 м³, сколько бы ни жило)', 'Платит напрямую в Apa Canal': 'Платит напрямую в Apa Canal' };
 const normPerApt = wm => /на квартиру/.test(wm || '');
 const normMult = i => normPerApt(i && i.water_mode) ? 1 : ((i && i.residents) || 1);
 const ymText = n => { const y = Math.floor(n / 12), m = n % 12; return [y ? y + ' ' + (y === 1 ? 'год' : y < 5 ? 'года' : 'лет') : '', m ? m + ' мес.' : ''].filter(String).join(' ') || '0 мес.'; };
@@ -1727,8 +1728,9 @@ async function cardTiles(c, box) {
         inp('e_ba', 'На сколько, лей', '', 'inputmode="decimal"') + inp('e_br', 'Причина (обязательно, попадёт в расшифровку долга)', ''),
       async () => { const s = +(box.querySelector('[name=e_bs]:checked').value), v = num($('#e_ba').value);
         if (!v) return 'Укажите сумму'; const { error: e } = await sb.rpc('aplp_balance_fix', { p_apt: c.apt, p_amount: s * v, p_reason: $('#e_br').value }); return e ? e.message : null; }),
-    water: () => form('water', `<label>Учёт воды<select id="e_wm" style="font-size:16px;padding:6px">${WMODES.map(m => `<option${m === F.water_mode ? ' selected' : ''}>${m}</option>`).join('')}</select></label>` + inp('e_wn', 'Кубов в месяц без счётчика (на жильца или на квартиру — как выбрано выше)', F.water_norm || '4', 'inputmode="decimal"') + inp('e_ww', 'Пояснение', ''),
-      () => edit('water_mode', { mode: $('#e_wm').value, norm: $('#e_wn').value, why: $('#e_ww').value })),
+    water: () => form('water', '<div style="font-size:15px;color:#555;margin-bottom:4px">Учёт воды:</div>' + WMODES.map(m => `<label class="chk" style="display:block;margin:6px 0;font-size:17px"><input type="radio" name="e_wm" value="${m}"${m === F.water_mode ? ' checked' : ''}> ${WMLAB[m] || m}</label>`).join('') + inp('e_wn', 'Сколько кубов в месяц (если нет счётчика)', F.water_norm || '4', 'inputmode="decimal"') + inp('e_ww', 'Пояснение', ''),
+      () => { const m = (box.querySelector('[name=e_wm]:checked') || {}).value; if (!m) return 'Выберите учёт воды';
+        return edit('water_mode', { mode: m, norm: $('#e_wn').value, why: $('#e_ww').value }); }),
     seal: () => form('seal', inp('e_s', 'Номер пломбы', F.seal) + inp('e_md', 'Дата поверки счётчика (дд.мм.гггг)', F.metro_date, 'placeholder="20.03.2026"'),
       () => edit('seal', { seal: $('#e_s').value, metro_date: $('#e_md').value.trim() })) };
   box.querySelectorAll('.cedit').forEach(b => b.onclick = () => { const k = b.closest('[data-k]').dataset.k; EDITS[k] && EDITS[k](); });
