@@ -970,6 +970,7 @@ async function planColors() {
 // График по средам с 16.12.2026: первая смена — Григорьев. Последняя среда месяца — вдвоём (в очереди не считается).
 // Замены хранятся в базе (aplp_duty_list). После замены график пересчитывается: следующую смену получает тот, у кого смен меньше.
 const DUTY0 = new Date(2026, 11, 16, 12), DUTY0S = '2026-12-16';
+const DUTY_ON = false; // график смен временно скрыт из календаря (замены в базе сохраняются); чтобы вернуть — true
 const isLastW = x => { const y = new Date(x); y.setDate(x.getDate() + 7); return y.getMonth() !== x.getMonth(); };
 function dutyOld(ds) { // до 16.12.2026 — простая очередь назад
   const d = new Date(ds + 'T12:00:00'); if (d.getDay() !== 3) return null;
@@ -1010,7 +1011,7 @@ function drawCal() {
   if (!CALM) CALM = new Date(now.getFullYear(), now.getMonth(), 1);
   const MN = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь'];
   const rem = {}; (window.MYT || []).forEach(u => { if (u.remind_on) (rem[u.remind_on] = rem[u.remind_on] || []).push(u.text); });
-  if (window.DUTYO === undefined) { window.DUTYO = null; dutyLoad(); }
+  if (DUTY_ON && window.DUTYO === undefined) { window.DUTYO = null; dutyLoad(); }
   const d = new Date(CALM); d.setDate(1 - (CALM.getDay() + 6) % 7);
   const lastShown = new Date(d); lastShown.setDate(d.getDate() + 41);
   const SCH = dutySched(isoOf(lastShown) > todayS ? isoOf(lastShown) : todayS), CNT = dutySched(todayS).cnt;
@@ -1023,7 +1024,7 @@ function drawCal() {
       if (i >= 5) c.push('we');
       if (ds === todayS) c.push('td');
       if (rem[ds]) c.push('rm');
-      const du = ds < DUTY0S ? dutyOld(ds) : SCH.m[ds] || null; if (du) c.push(du);
+      const du = !DUTY_ON ? null : ds < DUTY0S ? dutyOld(ds) : SCH.m[ds] || null; if (du) c.push(du);
       const dx = !!SCH.ov[ds];
       const tl = (du ? 'Работает: ' + (du === 'db' ? 'Георгиев и Григорьев (вдвоём)' : DUTYN[du] + ' Алексей') + (dx ? ' (замена)' : '') + '. Нажмите, чтобы поменять смену. ' : '') + (rem[ds] ? 'Напоминания: ' + rem[ds].join('; ') : 'Нажмите, чтобы записать напоминание на ' + dmy(ds));
       rows += `<td class="${c.join(' ')}" data-d="${ds}" title="${esc(tl)}">${d.getDate()}${du ? `<small>${DUTYS[du]}${dx ? ' ✎' : ''}</small>` : ''}</td>`;
@@ -1034,15 +1035,15 @@ function drawCal() {
   const DN = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
   box.innerHTML = `<div class="ch"><button id="cal_p" title="Предыдущий месяц">‹</button><b>📅 ${MN[CALM.getMonth()]} ${CALM.getFullYear()}</b><button id="cal_n" title="Следующий месяц">›</button></div>
     <table><tr><th>Пн</th><th>Вт</th><th>Ср</th><th>Чт</th><th>Пт</th><th class="we">Сб</th><th class="we">Вс</th></tr>${rows}</table>
-    <div class="dlg2"><span class="dg">Григорьев</span><span class="de">Георгиев</span><span class="db">вдвоём</span></div>
+    ${DUTY_ON ? `<div class="dlg2"><span class="dg">Григорьев</span><span class="de">Георгиев</span><span class="db">вдвоём</span></div>
     <div class="dcnt">Смен с 16.12.2026: <b style="white-space:nowrap">Григорьев ${CNT.dg}</b> · <b style="white-space:nowrap">Георгиев ${CNT.de}</b></div>
-    <div id="dpan"></div>
+    <div id="dpan"></div>` : ''}
     <div class="cf"><span>Сегодня: ${dmy(todayS)}, ${DN[now.getDay()]}</span><button id="cal_t">Сегодня</button></div>`;
   $('#cal_p').onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() - 1, 1); drawCal(); };
   $('#cal_n').onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() + 1, 1); drawCal(); };
   $('#cal_t').onclick = () => { CALM = null; drawCal(); };
   box.querySelectorAll('td[data-d]').forEach(td => td.onclick = () => {
-    if (td.dataset.d >= DUTY0S && new Date(td.dataset.d + 'T12:00:00').getDay() === 3) return dutyPanel(td.dataset.d, SCH);
+    if (DUTY_ON && td.dataset.d >= DUTY0S && new Date(td.dataset.d + 'T12:00:00').getDay() === 3) return dutyPanel(td.dataset.d, SCH);
     const b = $('#tadd_btn'); if (!b) return;
     b.click(); if ($('#tadd_dt')) $('#tadd_dt').value = td.dataset.d;
     $('#tadd').scrollIntoView({ block: 'center' });
