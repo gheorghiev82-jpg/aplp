@@ -750,6 +750,8 @@ const isoOf = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, 
 const BILLS = [1000, 500, 200, 100, 50, 20, 10, 5, 1];
 let BQ = {}; try { BQ = JSON.parse(localStorage.getItem('aplp_bills') || '{}') || {}; } catch (e) { BQ = {}; }
 
+// касса в программе ведётся с 26.11.2026 (раньше — старая таблица)
+const CASH_START = '2026-11-26';
 // окно с вопросом и кнопками Да / Нет
 function askYesNo(html) {
   return new Promise(res => {
@@ -764,7 +766,7 @@ function askYesNo(html) {
 // перед закрытием: есть ли оплаты в программе за более ранние незакрытые дни
 async function cashOpenCheck(from) {
   const st = new Date(from + 'T12:00:00'); st.setDate(st.getDate() - 120);
-  const f = isoOf(st), dayBefore = new Date(from + 'T12:00:00'); dayBefore.setDate(dayBefore.getDate() - 1);
+  const f = isoOf(st) < CASH_START ? CASH_START : isoOf(st), dayBefore = new Date(from + 'T12:00:00'); dayBefore.setDate(dayBefore.getDate() - 1);
   const t = isoOf(dayBefore);
   if (t < f) return true;
   const [c, j] = await Promise.all([sb.rpc('aplp_cash', { p_from: f, p_to: t }), sb.rpc('aplp_journal', { p_from: f, p_to: t, p_apt: '' })]);
@@ -814,10 +816,10 @@ async function showCash(from, to, apt) {
     box.innerHTML = '<p class="muted">Загружаю недели…</p>';
     const d = new Date(); d.setDate(d.getDate() - (d.getDay() - 4 + 7) % 7);
     const W = [];
-    for (let i = 0; i < 8; i++) { const f = new Date(d); f.setDate(d.getDate() - 7 * i); const t = new Date(f); t.setDate(f.getDate() + 6); W.push([isoOf(f), isoOf(t)]); }
+    for (let i = 0; i < 8; i++) { const f = new Date(d); f.setDate(d.getDate() - 7 * i); const t = new Date(f); t.setDate(f.getDate() + 6); if (isoOf(t) >= CASH_START) W.push([isoOf(f), isoOf(t)]); }
     const res = await Promise.all(W.map(([f, t]) => sb.rpc('aplp_cash', { p_from: f, p_to: t })));
     box.innerHTML = '<p style="margin:10px 0 6px"><b>Выберите неделю</b> (с четверга по среду):</p>' + W.map(([f, t], i) => {
-      const c = res[i].data || {}, open = c.open_days > 0 && f <= today;
+      const c = res[i].data || {}, open = c.open_days > 0 && c.open_total > 0 && f <= today;
       const st = f > today ? '<span class="muted">ещё не наступила</span>' : open ? `<b style="color:#b45309">не закрыта: ${c.open_days} дн., к сдаче ${lei(c.open_total)} лей</b>` : '<b style="color:#1f7a4d">✓ закрыта</b>';
       return `<button class="wkpick" data-f="${f}" data-t="${t}" style="display:block;width:100%;text-align:left;margin:4px 0;font-size:18px;padding:10px 14px;border-radius:10px;cursor:pointer;border:2px solid ${open ? '#f59e0b' : '#cbd5e1'};background:${open ? '#fffbeb' : '#fff'}">Чт ${dmy(f)} — Ср ${dmy(t)}${i === 0 ? ' (текущая)' : ''} · собрано ${lei(c.total || 0)} лей · ${st}</button>`;
     }).join('');
