@@ -119,6 +119,11 @@
   .calbox th.we, .calbox td.we { color:#c62828; } .calbox td { text-align:center; font-size:17px; padding:5px 0; border-radius:8px; cursor:pointer; position:relative; }
   .calbox td:hover { background:#eef3fb; } .calbox td.oth { color:#bbb; } .calbox td.td { background:#1a56b8; color:#fff; font-weight:bold; }
   .calbox td.rm::after { content:''; position:absolute; left:50%; bottom:1px; width:6px; height:6px; margin-left:-3px; border-radius:50%; background:#f59e0b; }
+  .calbox td small { display:block; font-size:11px; line-height:12px; font-weight:bold; }
+  .calbox td.dg { background:#dcfce7; color:#166534; } .calbox td.de { background:#dbeafe; color:#1e40af; } .calbox td.db { background:#f3e8ff; color:#6b21a8; }
+  .calbox td.td.dg, .calbox td.td.de, .calbox td.td.db { outline:3px solid #1a56b8; outline-offset:-3px; background:#1a56b8; color:#fff; }
+  .calbox .dlg2 { display:flex; gap:6px; justify-content:center; margin-top:4px; font-size:13px; } .calbox .dlg2 span { padding:2px 8px; border-radius:6px; font-weight:bold; }
+  .calbox .dlg2 .dg { background:#dcfce7; color:#166534; } .calbox .dlg2 .de { background:#dbeafe; color:#1e40af; } .calbox .dlg2 .db { background:#f3e8ff; color:#6b21a8; }
   .calbox .cf { display:flex; justify-content:space-between; align-items:center; margin-top:4px; font-size:14px; color:var(--muted); }
   .calbox .cf button { font-size:15px; padding:4px 10px; border-radius:8px; border:1px solid #1a56b8; background:#fff; color:#1a56b8; cursor:pointer; }
   .calcbox .cd { background:#f3f6fb; border:1px solid #cfd8e6; border-radius:10px; padding:6px 10px; text-align:right; margin-bottom:8px; }
@@ -954,6 +959,17 @@ async function planColors() {
 }
 
 // ---------- календарь на главной (неделя с понедельника) ----------
+// График по средам: 16.12.2026 — Григорьев, дальше через среду Георгиев; последняя среда месяца — вдвоём (в очереди не считается)
+const DUTY0 = new Date(2026, 11, 16, 12);
+function dutyOf(ds) {
+  const d = new Date(ds + 'T12:00:00'); if (d.getDay() !== 3) return null;
+  const isLast = x => { const y = new Date(x); y.setDate(x.getDate() + 7); return y.getMonth() !== x.getMonth(); };
+  if (isLast(d)) return 'db';
+  const st = d >= DUTY0 ? 1 : -1, w = new Date(DUTY0); let n = 0;
+  for (let i = 0; i < 3000 && isoOf(w) !== ds; i++) { w.setDate(w.getDate() + 7 * st); if (!isLast(w)) n++; }
+  return n % 2 === 0 ? 'dg' : 'de';
+}
+const DUTYN = { dg: 'Григорьев', de: 'Георгиев', db: 'вдвоём' }, DUTYS = { dg: 'Григ.', de: 'Георг.', db: 'оба' };
 let CALM = null; // первое число показанного месяца
 function drawCal() {
   const box = $('#cal'); if (!box) return;
@@ -971,8 +987,9 @@ function drawCal() {
       if (i >= 5) c.push('we');
       if (ds === todayS) c.push('td');
       if (rem[ds]) c.push('rm');
-      const tl = rem[ds] ? 'Напоминания: ' + rem[ds].join('; ') : 'Нажмите, чтобы записать напоминание на ' + dmy(ds);
-      rows += `<td class="${c.join(' ')}" data-d="${ds}" title="${esc(tl)}">${d.getDate()}</td>`;
+      const du = dutyOf(ds); if (du) c.push(du);
+      const tl = (du ? 'Работает: ' + (du === 'db' ? 'Георгиев и Григорьев (вдвоём)' : DUTYN[du] + ' Алексей') + '. ' : '') + (rem[ds] ? 'Напоминания: ' + rem[ds].join('; ') : 'Нажмите, чтобы записать напоминание на ' + dmy(ds));
+      rows += `<td class="${c.join(' ')}" data-d="${ds}" title="${esc(tl)}">${d.getDate()}${du ? `<small>${DUTYS[du]}</small>` : ''}</td>`;
       d.setDate(d.getDate() + 1);
     }
     rows += '</tr>';
@@ -980,6 +997,7 @@ function drawCal() {
   const DN = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
   box.innerHTML = `<div class="ch"><button id="cal_p" title="Предыдущий месяц">‹</button><b>📅 ${MN[CALM.getMonth()]} ${CALM.getFullYear()}</b><button id="cal_n" title="Следующий месяц">›</button></div>
     <table><tr><th>Пн</th><th>Вт</th><th>Ср</th><th>Чт</th><th>Пт</th><th class="we">Сб</th><th class="we">Вс</th></tr>${rows}</table>
+    <div class="dlg2"><span class="dg">Григорьев</span><span class="de">Георгиев</span><span class="db">вдвоём</span></div>
     <div class="cf"><span>Сегодня: ${dmy(todayS)}, ${DN[now.getDay()]}</span><button id="cal_t">Сегодня</button></div>`;
   $('#cal_p').onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() - 1, 1); drawCal(); };
   $('#cal_n').onclick = () => { CALM = new Date(CALM.getFullYear(), CALM.getMonth() + 1, 1); drawCal(); };
