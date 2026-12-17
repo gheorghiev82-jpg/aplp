@@ -788,8 +788,7 @@ async function showCash(from, to, apt) {
         <label class="muted">По<br><input type="date" id="c_to" value="${to}" style="font-size:17px;padding:8px"></label>
         <label class="muted">Квартира<br><input id="c_apt" value="${esc(apt)}" placeholder="все" style="width:90px;font-size:17px;padding:8px"></label>
         <button class="big" data-q="t">Сегодня</button><button class="big" data-q="w">Неделя</button><button class="big" data-q="m">Этот месяц</button>
-        <button class="big" id="c_wk" style="background:#f59e0b;box-shadow:0 0 0 4px #fde68a">🗓 Закрыть неделю</button>
-      </div><div id="c_wkp"></div></div>
+      </div><div id="c_wkw" style="text-align:center;margin-top:12px"><button class="big" id="c_wk" style="background:#f59e0b;box-shadow:0 0 0 4px #fde68a">🗓 Закрыть неделю</button></div><div id="c_wkp"></div></div>
     <div class="box"><div class="muted">Собрано ${from === to ? 'за ' + dmy(from) : 'с ' + dmy(from) + ' по ' + dmy(to)}${apt ? ' · кв. ' + esc(apt) : ''}</div>
       <div class="big-sum adv" id="c_tot">…</div><div class="muted" id="c_cnt"></div><div id="c_close"></div></div>
     <div class="box" id="c_list">Загружаю…</div>
@@ -810,7 +809,7 @@ async function showCash(from, to, apt) {
     if (b.dataset.q === 'm') go(today.slice(0, 8) + '01', today);
   });
   // выбор недели для закрытия (неделя кассы: четверг — среда)
-  $('#c_wk').onclick = async () => {
+  const wkPick = async () => {
     const box = $('#c_wkp');
     if (box.innerHTML) { box.innerHTML = ''; return; }
     box.innerHTML = '<p class="muted">Загружаю недели…</p>';
@@ -825,6 +824,7 @@ async function showCash(from, to, apt) {
     }).join('');
     box.querySelectorAll('.wkpick').forEach(b => b.onclick = () => go(b.dataset.f, b.dataset.t));
   };
+  $('#c_wk').onclick = wkPick;
   // счётчик купюр
   const billsSum = () => BILLS.reduce((a, d) => a + d * (parseInt(BQ[d] || 0, 10) || 0), 0);
   const upd = () => {
@@ -869,6 +869,15 @@ async function showCash(from, to, apt) {
       LIST = null; showCash(from, to, apt);
     };
   });
+  // если всё выбранное уже закрыто — вместо кнопки табличка «закрыто», список только для просмотра
+  const allShut = from <= today && (from === to ? !!(d.closed || []).find(x => x.day === from) : !(d.open_days > 0 && d.open_total > 0));
+  if (allShut && !apt) {
+    $('#c_wkw').innerHTML = `<div style="display:inline-block;background:#ecfdf3;border:2px solid #1f7a4d;color:#1f7a4d;border-radius:12px;padding:10px 18px;font-size:19px"><b>🔒 Касса ${from === to ? 'за ' + dmy(from) : 'за неделю ' + dmy(from) + ' — ' + dmy(to)} закрыта.</b> Изменить ничего нельзя.</div>
+      <div style="margin-top:8px"><button id="c_wk" style="font-size:16px;padding:6px 12px;border-radius:8px;border:1px solid #b45309;background:#fff;color:#b45309;cursor:pointer">🗓 Выбрать другую неделю</button></div>`;
+    $('#c_wk').onclick = wkPick;
+    const L = $('#c_list'); L.style.background = '#f8fafc'; L.style.border = '2px dashed #94a3b8';
+    L.insertAdjacentHTML('afterbegin', '<p class="muted" style="margin-top:0">🔒 Только просмотр — касса закрыта.' + (owner ? ' Исправить оплату можно только «Сторно».' : '') + '</p>');
+  }
   // закрытие дня
   const closed = (d.closed || []).find(x => x.day === from);
   if (from === to && !apt) {
