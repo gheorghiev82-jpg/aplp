@@ -872,7 +872,7 @@ async function showCash(from, to, apt) {
   // если всё выбранное уже закрыто — вместо кнопки табличка «закрыто», список только для просмотра
   const allShut = from <= today && (from === to ? !!(d.closed || []).find(x => x.day === from) : !(d.open_days > 0 && d.open_total > 0));
   if (allShut && !apt) {
-    $('#c_wkw').innerHTML = `<div style="display:inline-block;background:#ecfdf3;border:2px solid #1f7a4d;color:#1f7a4d;border-radius:12px;padding:10px 18px;font-size:19px"><b>🔒 Касса ${from === to ? 'за ' + dmy(from) : 'за неделю ' + dmy(from) + ' — ' + dmy(to)} закрыта.</b> Изменить ничего нельзя.</div>
+    $('#c_wkw').innerHTML = `<div style="display:inline-block;background:#ecfdf3;border:2px solid #1f7a4d;color:#1f7a4d;border-radius:12px;padding:10px 18px;font-size:19px"><b>🔒 Касса ${from === to ? 'за ' + dmy(from) : 'за неделю ' + dmy(from) + ' — ' + dmy(to)} закрыта.</b></div>
       <div style="margin-top:8px"><button id="c_wk" style="font-size:16px;padding:6px 12px;border-radius:8px;border:1px solid #b45309;background:#fff;color:#b45309;cursor:pointer">🗓 Выбрать другую неделю</button></div>`;
     $('#c_wk').onclick = wkPick;
     const L = $('#c_list'); L.style.background = '#f8fafc'; L.style.border = '2px dashed #94a3b8';
