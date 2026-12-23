@@ -428,7 +428,7 @@ const num = (v) => { const x = parseFloat(String(v).split(' ').join('').replace(
 // вода по общему счётчику: уже начислена в долг квартиры — показываем её как воду (новые сначала, не больше долга)
 function sharedDue(c, room) {
   room = room == null ? advOf(c).debt : room;
-  const ls = (c.lines || []).filter(l => l.t === 'c' && l.s === 'water' && /общему счётчику/.test(l.why || '') && l.amt > 0).sort((a, b) => (a.d < b.d ? 1 : -1));
+  const ls = (c.lines || []).filter(l => l.t === 'c' && l.s === 'water' && /^Вода по общему счётчику/.test(l.why || '') && l.amt > 0).sort((a, b) => (a.d < b.d ? 1 : -1));
   let amt = 0, m3 = 0, from = '', to = '';
   const dk = x => x.split('.').reverse().join('');  // ДД.ММ.ГГГГ → ГГГГММДД для сравнения
   ls.forEach(l => { const a = Math.min(l.amt, Math.max(0, room)); if (a <= 0) return; room -= a; amt += a;
