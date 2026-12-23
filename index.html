@@ -469,10 +469,10 @@ async function showPay(c) {
     <div class="line"><span>Аванс (учитывается в оплате)</span><b class="adv">${lei(advOf(c).adv)} лей</b></div>
     <div class="line"><span>Взнос в месяц</span><b>${lei(fee)} лей</b></div>
     <div class="line"><span>Оплачено по</span><b>${ym(c.paid_through)}</b></div>
-    ${waterCut(info.water_mode) ? '<p style="color:#b26a00;font-weight:bold">🚫 Вода отключена (обрезана) — за воду не начисляется.</p>' : info.meters.map((m, mi) => `<label>Вода: ${esc(m.label)} (прошлое ${m.last ?? '—'}${m.month ? ', ' + m.month : ''}${m.pending != null ? '; передано заранее ' + m.pending_on : ''})${mi === 0 && wd.amt ? ` <span style="color:#c62828">— начислено к оплате: ${String(wd.m3).replace('.', ',')} м³ (${lei(wd.amt)} лей)</span>` : ''}</label>
+    ${waterCut(info.water_mode) ? '<p style="color:#b26a00;font-weight:bold">🚫 Вода отключена (обрезана) — за воду не начисляется.</p>' : /напрямую/.test(info.water_mode || '') ? '' : info.meters.map((m, mi) => `<label>Вода: ${esc(m.label)} (прошлое ${m.last ?? '—'}${m.month ? ', ' + m.month : ''}${m.pending != null ? '; передано заранее ' + m.pending_on : ''})${mi === 0 && wd.amt ? ` <span style="color:#c62828">— начислено к оплате: ${String(wd.m3).replace('.', ',')} м³ (${lei(wd.amt)} лей)</span>` : ''}</label>
       <input class="rd must" data-id="${m.id}" data-last="${m.last ?? ''}" value="${m.pending ?? ''}" inputmode="decimal" placeholder="новое показание">`).join('')}
     ${noMeter ? `<label>Вода без счётчика, м³ <span class="muted" style="font-weight:normal">— по норме ${normPerApt(info.water_mode) ? esc(info.norm) + ' м³ на квартиру' : esc(info.norm) + ' м³ × ' + (info.residents || 1) + ' чел. = ' + normM + ' м³'} в месяц; можно вписать другое число</span></label><input id="norm" class="must" inputmode="decimal" value="${Math.round(normM * unpaid * 1000) / 1000}">` : ''}
-    ${info.water_mode && /напрямую/.test(info.water_mode) ? '<p class="muted">Воду платит напрямую в Apa Canal.</p>' : ''}
+    ${info.water_mode && /напрямую/.test(info.water_mode) ? '<p style="color:#1d4ed8;font-weight:bold">🔒 Воду платит напрямую в Apa Canal — показания счётчиков не вносятся' + (info.meters.length ? ' (счётчики заблокированы)' : '') + '.</p>' : ''}
     <label>Сколько месяцев взносов оплачивает</label><input id="months" inputmode="numeric" value="${unpaid}">
     <div class="line"><span>Вода</span><b id="w">0,00</b></div>
     <div class="line"><span>Взносы вперёд (сверх долга)</span><b id="ahead">0,00</b></div>
@@ -1985,6 +1985,7 @@ async function showReadings(apt, house) {
     const mode = d.water_mode || '';
     let h = `<p style="font-size:19px"><b>Кв. ${esc(d.apt)}</b> ${esc(d.name || '')} · <span class="muted">${esc(mode || 'учёт воды не указан')}</span></p>`;
     if (waterCut(mode)) h += '<p style="color:#b26a00;font-weight:bold">🚫 Вода в квартире отключена (обрезана) — показания не нужны.</p>';
+    else if (/напрямую/.test(mode)) h += '<p style="color:#1d4ed8;font-weight:bold">🔒 Воду платит напрямую в Apa Canal — показания счётчиков не вносятся' + (d.meters.length ? ' (счётчики заблокированы)' : '') + '.</p>';
     else if (!d.meters.length) h += '<p>У квартиры нет счётчика' + (/напрямую/.test(mode) ? ' — воду платит напрямую в Apa Canal.' : /Нет счётчика/.test(mode) ? ' — вода считается по норме.' : '.') + '</p>';
     else if (canWrite) {
       h += d.meters.map(m => `<label>${esc(m.label)}: прошлое <b>${m.last ?? '—'}</b>${m.month ? ' (' + m.month + ')' : ''}${m.pending ? ` · уже передано <b>${m.pending.value}</b> на ${dmy(m.pending.read_on)}` : ''}</label>
