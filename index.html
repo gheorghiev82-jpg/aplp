@@ -429,10 +429,13 @@ const num = (v) => { const x = parseFloat(String(v).split(' ').join('').replace(
 function sharedDue(c, room) {
   room = room == null ? advOf(c).debt : room;
   const ls = (c.lines || []).filter(l => l.t === 'c' && l.s === 'water' && /общему счётчику/.test(l.why || '') && l.amt > 0).sort((a, b) => (a.d < b.d ? 1 : -1));
-  let amt = 0, m3 = 0;
+  let amt = 0, m3 = 0, from = '', to = '';
+  const dk = x => x.split('.').reverse().join('');  // ДД.ММ.ГГГГ → ГГГГММДД для сравнения
   ls.forEach(l => { const a = Math.min(l.amt, Math.max(0, room)); if (a <= 0) return; room -= a; amt += a;
+    const pp = /счётчику ([0-9.]+)–([0-9.]+)/.exec(l.why || '');
+    if (pp) { if (!from || dk(pp[1]) < dk(from)) from = pp[1]; if (!to || dk(pp[2]) > dk(to)) to = pp[2]; }
     const pr = /× ([0-9.,]+) лей/.exec(l.why || ''); const p = pr ? num(pr[1]) * 100 : 0; if (p) m3 += a / p; });
-  return { amt, m3: Math.round(m3 * 1000) / 1000 };
+  return { amt, m3: Math.round(m3 * 1000) / 1000, from, to };
 }
 async function showPay(c) {
   const body = $('#tabbody') || app;
@@ -457,7 +460,7 @@ async function showPay(c) {
     <div class="line"><span>Аванс (учитывается в оплате)</span><b class="adv">${lei(advOf(c).adv)} лей</b></div>
     <div class="line"><span>Взнос в месяц</span><b>${lei(fee)} лей</b></div>
     <div class="line"><span>Оплачено по</span><b>${ym(c.paid_through)}</b></div>
-    ${waterCut(info.water_mode) ? '<p style="color:#b26a00;font-weight:bold">🚫 Вода отключена (обрезана) — за воду не начисляется.</p>' : /напрямую/.test(info.water_mode || '') ? '' : info.meters.map((m, mi) => `<label>Вода: ${esc(m.label)} (прошлое ${m.last ?? '—'}${m.month ? ', ' + m.month : ''}${m.pending != null ? '; передано заранее ' + m.pending_on : ''})${mi === 0 && sh.amt ? ` <span style="color:#c62828">— начислено к оплате по общему счётчику: ${String(sh.m3).replace('.', ',')} м³ (${lei(sh.amt)} лей). Внесите ${String(sh.m3).replace('.', ',')} в данные по воде</span>` : ''}</label>
+    ${waterCut(info.water_mode) ? '<p style="color:#b26a00;font-weight:bold">🚫 Вода отключена (обрезана) — за воду не начисляется.</p>' : /напрямую/.test(info.water_mode || '') ? '' : info.meters.map((m, mi) => `<label>Вода: ${esc(m.label)} (прошлое ${m.last ?? '—'}${m.month ? ', ' + m.month : ''}${m.pending != null ? '; передано заранее ' + m.pending_on : ''})${mi === 0 && sh.amt ? ` <span style="color:#c62828">— начислено${sh.from ? ' за период с ' + sh.from + ' по ' + sh.to : ''} к оплате по общему счётчику: ${String(sh.m3).replace('.', ',')} м³ (${lei(sh.amt)} лей). Внесите ${String(sh.m3).replace('.', ',')} в данные по воде</span>` : ''}</label>
       <input class="rd must" data-id="${m.id}" data-last="${m.last ?? ''}" value="${m.pending ?? ''}" inputmode="decimal" placeholder="новое показание">`).join('')}
     ${noMeter ? `<label>Вода без счётчика, м³ <span class="muted" style="font-weight:normal">— по норме ${normPerApt(info.water_mode) ? esc(info.norm) + ' м³ на квартиру' : esc(info.norm) + ' м³ × ' + (info.residents || 1) + ' чел. = ' + normM + ' м³'} в месяц; можно вписать другое число</span></label><input id="norm" class="must" inputmode="decimal" value="${Math.round(normM * unpaid * 1000) / 1000}">` : ''}
     ${info.water_mode && /напрямую/.test(info.water_mode) ? '<p style="color:#1d4ed8;font-weight:bold">🔒 Воду платит напрямую в Apa Canal — показания счётчиков не вносятся' + (info.meters.length ? ' (счётчики заблокированы)' : '') + '.</p>' : ''}
