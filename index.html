@@ -334,8 +334,6 @@ const advSum = (c) => { const s = advOf(c), out = [], L = debtLbl(c);
   return out.length ? out.join(' · ') : 'Долга нет'; };
 const mmyy = (d) => d.slice(5, 7) + '.' + d.slice(0, 4);
 const dmy = (d) => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4);
-// 'MM.YYYY' → последний день месяца 'DD.MM.YYYY'
-const monEnd = (mm) => { const p = String(mm).split('.'); return p.length === 2 ? String(new Date(+p[1], +p[0], 0).getDate()).padStart(2, '0') + '.' + p[0] + '.' + p[1] : mm; };
 
 async function showCard(apt, tab) {
   app.innerHTML = '<div class="box">Загружаю карточку…</div>';
@@ -436,12 +434,24 @@ function sharedDue(c, room) {
     const pr = /× ([0-9.,]+) лей/.exec(l.why || ''); const p = pr ? num(pr[1]) * 100 : 0; if (p) m3 += a / p; });
   return { amt, m3: Math.round(m3 * 1000) / 1000 };
 }
+// вода по показаниям, уже начисленная и не оплаченная (без общего счётчика): долг гасит самые старые начисления, неоплачены — самые новые
+function waterDue(c, tarD) {
+  const hist = ((tarD && tarD.services) || []).find(x => x.code === 'water')?.history || [];
+  const priceAt = d => { const h = hist.filter(x => x.from <= d).sort((a, b) => (a.from < b.from ? 1 : -1))[0]; return h ? h.price : 0; };
+  let room = advOf(c).debt, amt = 0, m3 = 0;
+  (c.lines || []).filter(l => l.t === 'c' && l.amt > 0).sort((a, b) => (a.d < b.d ? 1 : a.d > b.d ? -1 : b.id - a.id)).forEach(l => {
+    const a = Math.min(l.amt, Math.max(0, room)); if (a <= 0) return; room -= a;
+    if (l.s !== 'water' || /общему счётчику/.test(l.why || '')) return;
+    amt += a; const p = priceAt(l.d); if (p) m3 += a / p; });
+  return { amt, m3: Math.round(m3 * 100) / 100 };
+}
 async function showPay(c) {
   const body = $('#tabbody') || app;
   document.querySelector('.tabs').style.display = 'none';
   body.innerHTML = 'Загружаю…';
-  const { data: info, error } = await sb.rpc('aplp_pay_info', { p_apt: c.apt });
+  const [{ data: info, error }, { data: tarD }] = await Promise.all([sb.rpc('aplp_pay_info', { p_apt: c.apt }), sb.rpc('aplp_tariffs')]);
   if (error) return body.innerHTML = `<span class="err">${esc(error.message)}</span>`;
+  const wd = waterDue(c, tarD);
   const key = crypto.randomUUID();
   const price = info.water_price || 0, fee = info.fee || 0;
   const unpaid = c.unpaid_months || 0;
@@ -459,9 +469,8 @@ async function showPay(c) {
     <div class="line"><span>Аванс (учитывается в оплате)</span><b class="adv">${lei(advOf(c).adv)} лей</b></div>
     <div class="line"><span>Взнос в месяц</span><b>${lei(fee)} лей</b></div>
     <div class="line"><span>Оплачено по</span><b>${ym(c.paid_through)}</b></div>
-    ${waterCut(info.water_mode) ? '<p style="color:#b26a00;font-weight:bold">🚫 Вода отключена (обрезана) — за воду не начисляется.</p>' : info.meters.map(m => `<label>Вода: ${esc(m.label)} — последние данные: <b>${m.last != null ? m3f(m.last) + ' м³' : '—'}</b>${m.month ? ' по ' + monEnd(m.month) : ''}${m.pending != null ? '; передано заранее ' + m.pending_on : ''}</label>
-      <input class="rd must" data-id="${m.id}" data-last="${m.last ?? ''}" value="${m.pending ?? ''}" inputmode="decimal" placeholder="новое показание">
-      <div class="rdneed" data-id="${m.id}" style="color:#c62828;font-weight:bold;font-size:18px;margin:4px 0 10px"></div>`).join('')}
+    ${waterCut(info.water_mode) ? '<p style="color:#b26a00;font-weight:bold">🚫 Вода отключена (обрезана) — за воду не начисляется.</p>' : info.meters.map((m, mi) => `<label>Вода: ${esc(m.label)} (прошлое ${m.last ?? '—'}${m.month ? ', ' + m.month : ''}${m.pending != null ? '; передано заранее ' + m.pending_on : ''})${mi === 0 && wd.amt ? ` <span style="color:#c62828">— начислено к оплате: ${String(wd.m3).replace('.', ',')} м³ (${lei(wd.amt)} лей)</span>` : ''}</label>
+      <input class="rd must" data-id="${m.id}" data-last="${m.last ?? ''}" value="${m.pending ?? ''}" inputmode="decimal" placeholder="новое показание">`).join('')}
     ${noMeter ? `<label>Вода без счётчика, м³ <span class="muted" style="font-weight:normal">— по норме ${normPerApt(info.water_mode) ? esc(info.norm) + ' м³ на квартиру' : esc(info.norm) + ' м³ × ' + (info.residents || 1) + ' чел. = ' + normM + ' м³'} в месяц; можно вписать другое число</span></label><input id="norm" class="must" inputmode="decimal" value="${Math.round(normM * unpaid * 1000) / 1000}">` : ''}
     ${info.water_mode && /напрямую/.test(info.water_mode) ? '<p class="muted">Воду платит напрямую в Apa Canal.</p>' : ''}
     <label>Сколько месяцев взносов оплачивает</label><input id="months" inputmode="numeric" value="${unpaid}">
@@ -476,11 +485,7 @@ async function showPay(c) {
   let dueNow = 0, needNow = false, shAdj = 0, shM3Now = sh.m3;
   const calc = () => {
     let m3 = 0;
-    document.querySelectorAll('.rd').forEach(i => { if (i.value !== '' && i.dataset.last !== '') m3 += Math.max(0, num(i.value) - num(i.dataset.last));
-      const nd = document.querySelector('.rdneed[data-id="' + i.dataset.id + '"]'); if (!nd) return;
-      const d = i.value !== '' && i.dataset.last !== '' ? Math.round((num(i.value) - num(i.dataset.last)) * 1000) / 1000 : null;
-      nd.textContent = d == null ? '⚠ Внесите показания по ' + dmy(isoOf(new Date())) : d < 0 ? '⚠ Новое показание меньше прошлого — проверьте цифру'
-        : '💧 К оплате: ' + m3f(d) + ' м³ (' + m3f(num(i.value)) + ' − ' + m3f(num(i.dataset.last)) + ') по ' + dmy(isoOf(new Date())); });
+    document.querySelectorAll('.rd').forEach(i => { if (i.value !== '' && i.dataset.last !== '') m3 += Math.max(0, num(i.value) - num(i.dataset.last)); });
     if ($('#norm')) m3 += Math.max(0, num($('#norm').value));
     m3 = Math.round(m3 * 1000) / 1000;
     const water = Math.round(m3 * price);
