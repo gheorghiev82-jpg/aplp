@@ -425,6 +425,15 @@ const RO_MONTHS = ['ianuarie','februarie','martie','aprilie','mai','iunie','iuli
 const roYm = (s) => { if (!s) return ''; const [y, m] = s.split('-'); return RO_MONTHS[+m - 1] + ' ' + y; };
 const num = (v) => { const x = parseFloat(String(v).split(' ').join('').replace(',', '.')); return isNaN(x) ? 0 : x; };
 
+// вода по общему счётчику: уже начислена в долг квартиры — показываем её как воду (новые сначала, не больше долга)
+function sharedDue(c, room) {
+  room = room == null ? advOf(c).debt : room;
+  const ls = (c.lines || []).filter(l => l.t === 'c' && l.s === 'water' && /общему счётчику/.test(l.why || '') && l.amt > 0).sort((a, b) => (a.d < b.d ? 1 : -1));
+  let amt = 0, m3 = 0;
+  ls.forEach(l => { const a = Math.min(l.amt, Math.max(0, room)); if (a <= 0) return; room -= a; amt += a;
+    const pr = /× ([0-9.,]+) лей/.exec(l.why || ''); const p = pr ? num(pr[1]) * 100 : 0; if (p) m3 += a / p; });
+  return { amt, m3: Math.round(m3 * 1000) / 1000 };
+}
 async function showPay(c) {
   const body = $('#tabbody') || app;
   document.querySelector('.tabs').style.display = 'none';
@@ -438,9 +447,13 @@ async function showPay(c) {
   const noMeter = !info.meters.length && info.norm;
   const normM = Math.round(num(info.norm) * normMult(info) * 1000) / 1000;  // кубов в месяц по норме
   let normTouched = false;
+  const sh = sharedDue(c);
   body.innerHTML = `<div class="pay">
     <h3 style="margin-top:0">Приём оплаты · кв. ${esc(c.apt)}</h3>
-    <div class="line"><span>${debtLbl(c).t}</span><b>${lei(advOf(c).debt)} лей</b></div>
+    <div class="line"><span>${debtLbl(c).t}${sh.amt ? ' (без воды по общему счётчику)' : ''}</span><b>${lei(advOf(c).debt - sh.amt)} лей</b></div>
+    ${sh.amt ? `<label>🔗 Вода по общему счётчику, м³ <span class="muted" style="font-weight:normal">— начислено автоматически: ${String(sh.m3).replace('.', ',')} м³ = ${lei(sh.amt)} лей. Если нужно, исправьте цифру</span></label>
+      <input id="shm3" inputmode="decimal" value="${String(sh.m3).replace('.', ',')}">
+      <div id="shwhy_w" style="display:none"><label>Причина исправления воды по общему счётчику (обязательно)</label><input id="shwhy"></div>` : ''}
     <div class="line"><span>Аванс (учитывается в оплате)</span><b class="adv">${lei(advOf(c).adv)} лей</b></div>
     <div class="line"><span>Взнос в месяц</span><b>${lei(fee)} лей</b></div>
     <div class="line"><span>Оплачено по</span><b>${ym(c.paid_through)}</b></div>
@@ -457,7 +470,7 @@ async function showPay(c) {
     <p class="err" id="perr"></p>
     <p><button class="big green" id="accept">Принять</button> <a href="#apt=${encodeURIComponent(c.apt)}" style="margin-left:12px">Отмена</a></p>
   </div>`;
-  let dueNow = 0, needNow = false;
+  let dueNow = 0, needNow = false, shAdj = 0, shM3Now = sh.m3;
   const calc = () => {
     let m3 = 0;
     document.querySelectorAll('.rd').forEach(i => { if (i.value !== '' && i.dataset.last !== '') m3 += Math.max(0, num(i.value) - num(i.dataset.last)); });
@@ -466,8 +479,12 @@ async function showPay(c) {
     const water = Math.round(m3 * price);
     const months = Math.max(0, Math.round(num($('#months').value)));
     const ahead = Math.max(0, months - unpaid) * fee;
-    const due = Math.max(0, advOf(c).debt + water + ahead - advOf(c).adv);
-    $('#w').textContent = lei(water) + (m3 ? ` (${m3} м³)` : '');
+    const shM3 = $('#shm3') ? Math.max(0, num($('#shm3').value)) : 0;
+    shAdj = $('#shm3') && Math.abs(shM3 - sh.m3) > 0.0005 ? Math.round(shM3 * price) - sh.amt : 0; shM3Now = shM3;
+    const due = Math.max(0, advOf(c).debt + water + ahead - advOf(c).adv + shAdj);
+    if ($('#shwhy_w')) $('#shwhy_w').style.display = shAdj ? '' : 'none';
+    const wAll = water + sh.amt + shAdj, m3All = Math.round((m3 + (sh.amt ? shM3 : 0)) * 1000) / 1000;
+    $('#w').textContent = lei(wAll) + (m3All ? ` (${String(m3All).replace('.', ',')} м³)` : '') + (sh.amt ? ' — вкл. общий счётчик' : '');
     $('#ahead').textContent = lei(ahead);
     $('#due').textContent = lei(due) + ' лей';
     dueNow = due; needNow = months > 0 || water > 0;
@@ -484,6 +501,7 @@ async function showPay(c) {
     const raw = $('#amt').value.trim(), amount = Math.round(num(raw) * 100);
     if ($('#norm') && !/^\d+([.,]\d+)?$/.test($('#norm').value.replace(/\s/g, ''))) return $('#perr').textContent = 'Вода без счётчика: впишите кубометры числом (0 — если за воду не платит)';
     if (raw === '' || amount < 0) return $('#perr').textContent = 'Укажите полученную сумму (0 — если всё списывается с аванса)';
+    if (shAdj && !$('#shwhy').value.trim()) return $('#perr').textContent = 'Вы исправили воду по общему счётчику — укажите причину исправления';
     if (amount === 0) {
       if (!needNow) return $('#perr').textContent = 'Нечего списывать: укажите месяцы взносов или показания воды';
       if (dueNow > 0) return $('#perr').textContent = 'Аванса не хватает: к оплате ' + lei(dueNow) + ' лей. Примите доплату.';
@@ -493,14 +511,16 @@ async function showPay(c) {
     $('#accept').disabled = true; $('#accept').textContent = 'Записываю…';
     const { data: r, error: e } = await sb.rpc('aplp_accept_payment', { p: {
       apt: c.apt, amount, months: Math.round(num($('#months').value)), payer,
-      client_key: key, readings, norm_months: 0, norm_m3: $('#norm') ? Math.round(num($('#norm').value) * 1000) / 1000 : null } });
+      client_key: key, readings, norm_months: 0, norm_m3: $('#norm') ? Math.round(num($('#norm').value) * 1000) / 1000 : null,
+      shared_adj: shAdj || 0, shared_adj_m3: shAdj ? Math.round((shM3Now - sh.m3) * 1000) / 1000 : 0,
+      shared_note: shAdj ? $('#shwhy').value.trim() + ' (было ' + String(sh.m3).replace('.', ',') + ' м³, стало ' + String(shM3Now).replace('.', ',') + ' м³)' : '' } });
     if (e) { $('#accept').disabled = false; $('#accept').textContent = 'Принять'; return $('#perr').textContent = e.message; }
     LIST = null;
     const { data: rd } = await sb.rpc('aplp_receipt_data', { p_payment: r.payment_id });
     if (rd) Object.assign(r, { adv_after: rd.adv_after, surplus: rd.surplus });
     const wo = rd ? rd.writeoff || 0 : 0;
     const months = Math.max(0, Math.round(num($('#months').value)));
-    showReceipt(c, r, { wo, pid: r.payment_id, ahead: Math.max(0, months - unpaid) * fee, months, fee, info,
+    showReceipt(c, r, { wo, pid: r.payment_id, ahead: Math.max(0, months - unpaid) * fee, months, fee, info, shAdj, shM3: shM3Now,
       readings: [...document.querySelectorAll('.rd')].map(i => ({ label: info.meters.find(m => m.id === +i.dataset.id)?.label || '', value: i.value !== '' ? num(i.value) : num(i.dataset.last) })) });
   };
 }
@@ -553,12 +573,15 @@ function showReceipt(c, r, x) {
   const extras = Object.values(xs).filter(x => x.amt > 0).sort((a, b) => (a.d < b.d ? -1 : 1))
     .map(x => { const a = Math.min(x.amt, room); room -= a; return Object.assign({}, x, { amt: a }); }).filter(x => x.amt > 0);
   const extraSum = extras.reduce((a, x) => a + x.amt, 0);
-  const startBal = -(debt - fees - extraSum);  // остаток на начало без взносов и доп. сборов
+  const shw = sharedDue(c, room);  // вода по общему счётчику — в строку «Вода», а не в остаток
+  const startBal = -(debt - fees - extraSum - shw.amt);  // остаток на начало без взносов, доп. сборов и воды общего счётчика
   const feePart = fees + (x.ahead || 0);
-  const toPay = (debt - fees) - adv + (r.water || 0) + feePart;
-  const m3 = r.water_m3 || 0;
+  const toPay = (debt - fees) - adv + (r.water || 0) + feePart + (x.shAdj || 0);
+  const shM3r = shw.amt ? (x.shM3 != null ? x.shM3 : shw.m3) : 0, shAmtR = shw.amt + (x.shAdj || 0);
+  const m3 = Math.round(((r.water_m3 || 0) + shM3r) * 1000) / 1000;
   const wm = info.water_mode || '';
-  const wline = waterCut(wm) ? 'apă deconectată / вода отключена' : /напрямую/.test(wm) ? 'direct la Apa Canal / напрямую в Apa Canal'
+  const wline = shw.amt && !(x.readings || []).length ? 'contor comun / общий счётчик: ' + String(shM3r).replace('.', ',') + ' m³'
+    : waterCut(wm) ? 'apă deconectată / вода отключена' : /напрямую/.test(wm) ? 'direct la Apa Canal / напрямую в Apa Canal'
     : !info.meters?.length && info.norm ? 'fără contor / без счётчика: ' + (num(info.norm) * normMult(info)) + ' m³/lună / м³/мес' + (normPerApt(wm) ? ' (pe apartament / на квартиру)' : '')
     : (x.readings || []).map(m => (x.readings.length > 1 ? esc(m.label) + ' ' : '') + m.value).join(', ') + ' m³';
   const ar = info.area ? ` (${String(info.area).replace('.', ',')} m² × ${lei(fi.rate || 0)})` : '';
@@ -574,7 +597,7 @@ function showReceipt(c, r, x) {
     [bi('Sold la început', 'Остаток на начало'), sgn(startBal)],
     ...(advBefore >= 1 ? [[bi('Avans anterior', 'Аванс до оплаты'), lei(advBefore) + ' lei']] : []),
     ...extras.map(x => [bi(esc(x.ro), esc(x.ru)), lei(x.amt) + ' lei']),
-    [bi('Apă', 'Вода'), lei(r.water || 0) + ' lei', String(m3).replace('.', ',') + ' m³'],
+    [bi('Apă' + (shw.amt ? ' (contor comun)' : ''), 'Вода' + (shw.amt ? ' (общий счётчик)' : '')), lei((r.water || 0) + shAmtR) + ' lei', String(m3).replace('.', ',') + ' m³'],
     [bi('Luni de cotizație', 'Мес. взносов'), lei(feePart) + ' lei', x.months || 0],
     ...(x.wo ? [[bi('Din avans', 'Учтено из аванса'), '−' + lei(x.wo) + ' lei']] : []),
     [bi('De plată', 'К оплате'), '<b>' + lei(Math.max(0, toPay)) + ' lei</b>'],
@@ -1804,8 +1827,9 @@ async function cardTiles(c, box) {
 const d2 = d => d.slice(8, 10) + '.' + d.slice(5, 7) + '.' + d.slice(2, 4);
 const m3f = v => Number(v).toLocaleString('ru-RU', { maximumFractionDigits: 3 });
 async function drawShared(box) {
-  const { data, error } = await sb.rpc('aplp_shared');
+  const [{ data, error }, { data: paidL }] = await Promise.all([sb.rpc('aplp_shared'), sb.rpc('aplp_shared_paid')]);
   if (error) return box.innerHTML = `<div class="box err">${esc(error.message)}</div>`;
+  const PAID = new Set(paidL || []);  // доли, уже покрытые оплатами квартиры
   const owner = ME && ME.role === 'owner';
   const canWrite = ME && ['owner', 'cashier'].includes(ME.role);
   box.innerHTML = data.map(s => {
@@ -1835,7 +1859,7 @@ async function drawShared(box) {
           <td class="r">${tot ? m3f(Math.round(m3 / tot * 1000) / 1000) : ''}</td>
           ${s.apts.map(x => { const h = r.shares.find(z => z.apt === x.apt); if (!h) return '<td></td>';
             const sum = h.status === 'charged' || h.status === 'paid_before' ? h.amount : Math.round(h.m3 * h.price);
-            const tag = h.status === 'exempt' ? '<br><span style="color:#b26a00;font-size:13px">не платит</span>' : h.status === 'paid_before' ? '<br><span style="color:#1f7a4d;font-size:13px">оплачено</span>' : '';
+            const tag = h.status === 'exempt' ? '<br><span style="color:#b26a00;font-size:13px">не платит</span>' : h.status === 'paid_before' || (h.status === 'charged' && PAID.has(s.id + '|' + String(r.read_on).slice(0, 10) + '|' + x.apt)) ? '<br><span style="color:#1f7a4d;font-size:13px">оплачено</span>' : '';
             return `<td class="r"><b>${m3f(h.m3)} м³</b><br><span class="muted">${lei(sum)} лей</span>${tag}</td>`; }).join('')}
           <td>${owner && i === 0 ? '<a href="javascript:void 0" class="sh_del" style="color:#b42318;white-space:nowrap">✕ удалить</a>' : ''}</td></tr>
           ${owner && i === 0 ? `<tr class="sh_delrow" style="display:none"><td colspan="${5 + s.apts.length}"><input class="sh_why" placeholder="Почему удаляете показание ${m3f(r.value)} (обязательно)" style="width:100%;font-size:17px;padding:8px">
