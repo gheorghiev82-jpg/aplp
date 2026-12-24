@@ -927,8 +927,8 @@ async function showCash(from, to, apt) {
     const R3 = [['Сегодня', dmy(today), today, today], ['Неделя', 'чт ' + dmy(wf).slice(0, 5) + ' — ср ' + dmy(wt).slice(0, 5), wf, wt], ['Этот месяц', dmy(today.slice(0, 8) + '01').slice(3), today.slice(0, 8) + '01', today]];
     const [res, mo] = await Promise.all([Promise.all(R3.map(x => sb.rpc('aplp_cash', { p_from: x[2], p_to: x[3] }))), sb.rpc('aplp_cash_out', { p_from: R3[2][2], p_to: R3[2][3] })]);
     if (!$('#c_sums')) return;
-    const tile = (href, title, val, red, col) => `<a href="${href}" style="flex:1;min-width:150px;text-decoration:none;color:inherit;border:2px solid ${red ? '#dc2626' : col || '#cbd5e1'};border-radius:12px;padding:8px 10px;background:${red ? '#fef2f2' : '#f8fafc'}">
-      <div class="muted" style="font-size:14px">${title}</div><div style="font-size:22px;font-weight:bold;color:${red ? '#dc2626' : col || '#1a56b8'}">${val} лей</div></a>`;
+    const tile = (href, title, val, red, col, extra) => `<a href="${href}" style="flex:1;min-width:150px;text-decoration:none;color:inherit;border:2px solid ${red ? '#dc2626' : col || '#cbd5e1'};border-radius:12px;padding:8px 10px;background:${red ? '#fef2f2' : '#f8fafc'}">
+      <div class="muted" style="font-size:14px">${title}</div><div style="font-size:22px;font-weight:bold;color:${red ? '#dc2626' : col || '#1a56b8'}">${val} лей</div>${extra || ''}</a>`;
     const T = res.map(r => r.error ? null : ((r.data || {}).total || 0));
     const href = x => '#cash=' + x[2] + (x[3] !== x[2] ? '&to=' + x[3] : '');
     // неделя без сегодняшнего дня: если больше нуля — красным
@@ -946,7 +946,8 @@ async function showCash(from, to, apt) {
     const opn = (M.open_total || 0) - (MO.open_total || 0);
     $('#c_sums2').innerHTML = tile(href(R3[2]), 'За месяц ' + R3[2][1] + ' собрано по программе', T[2] == null ? '—' : lei(T[2]))
       + tile(href(R3[2]), 'С ещё не закрытыми: закрыто ' + lei(clExp) + ' + не закрыто ' + lei(opn), res[2].error ? '—' : lei(clExp + opn), false, '#7c3aed')
-      + tile(href(R3[2]), 'Сдано наличными (закрыто)', res[2].error ? '—' : lei(clCnt), false, '#15803d');
+      + tile(href(R3[2]), 'Сдано наличными (закрыто)', res[2].error ? '—' : lei(clCnt), false, '#15803d',
+          res[2].error ? '' : `<div style="font-size:14px;color:#dc2626;font-weight:bold">Разница: ${clCnt - clExp > 0 ? '+' : clCnt - clExp < 0 ? '−' : ''}${lei(Math.abs(clCnt - clExp))} лей</div>`);
   })();
   // выбор недели для закрытия (неделя кассы: четверг — среда)
   const wkPick = async () => {
