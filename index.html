@@ -821,7 +821,7 @@ async function showCash(from, to, apt) {
         <label class="muted">По<br><input type="date" id="c_to" value="${to}" style="font-size:17px;padding:8px"></label>
         <label class="muted">Квартира<br><input id="c_apt" value="${esc(apt)}" placeholder="все" style="width:90px;font-size:17px;padding:8px"></label>
         <button class="big" data-q="t">Сегодня</button><button class="big" data-q="w">Неделя</button><button class="big" data-q="m">Этот месяц</button>
-      </div><div id="c_wkw" style="text-align:center;margin-top:12px"><button class="big" id="c_wk" style="background:#f59e0b;box-shadow:0 0 0 4px #fde68a">🗓 Закрыть неделю</button></div><div id="c_wkp"></div></div>
+      </div><div id="c_sums" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"></div><div id="c_wkw" style="text-align:center;margin-top:12px"><button class="big" id="c_wk" style="background:#f59e0b;box-shadow:0 0 0 4px #fde68a">🗓 Закрыть неделю</button></div><div id="c_wkp"></div></div>
     <div class="box"><div class="muted">Собрано ${from === to ? 'за ' + dmy(from) : 'с ' + dmy(from) + ' по ' + dmy(to)}${apt ? ' · кв. ' + esc(apt) : ''}</div>
       <div class="big-sum adv" id="c_tot">…</div><div class="muted" id="c_cnt"></div><div id="c_close"></div></div>
     <div class="box" id="c_list">Загружаю…</div>
@@ -841,6 +841,15 @@ async function showCash(from, to, apt) {
     if (b.dataset.q === 'w') { d.setDate(d.getDate() - (d.getDay() - 4 + 7) % 7); const f = isoOf(d); d.setDate(d.getDate() + 6); go(f, isoOf(d)); }
     if (b.dataset.q === 'm') go(today.slice(0, 8) + '01', today);
   });
+  // суммы за сегодня, неделю (чт — ср) и месяц — подгружаются сами
+  (async () => {
+    const d = new Date(); d.setDate(d.getDate() - (d.getDay() - 4 + 7) % 7); const wf = isoOf(d); d.setDate(d.getDate() + 6); const wt = isoOf(d);
+    const R3 = [['Сегодня', dmy(today), today, today], ['Неделя', 'чт ' + dmy(wf).slice(0, 5) + ' — ср ' + dmy(wt).slice(0, 5), wf, wt], ['Этот месяц', dmy(today.slice(0, 8) + '01').slice(3), today.slice(0, 8) + '01', today]];
+    const res = await Promise.all(R3.map(x => sb.rpc('aplp_cash', { p_from: x[2], p_to: x[3] })));
+    if (!$('#c_sums')) return;
+    $('#c_sums').innerHTML = R3.map((x, i) => `<a href="#cash=${x[2]}${x[3] !== x[2] ? '&to=' + x[3] : ''}" style="flex:1;min-width:150px;text-decoration:none;color:inherit;border:2px solid #cbd5e1;border-radius:12px;padding:8px 12px;background:#f8fafc">
+      <div class="muted" style="font-size:15px">${x[0]} · ${x[1]}</div><div style="font-size:24px;font-weight:bold;color:#1a56b8">${res[i].error ? '—' : lei((res[i].data || {}).total || 0)} лей</div></a>`).join('');
+  })();
   // выбор недели для закрытия (неделя кассы: четверг — среда)
   const wkPick = async () => {
     const box = $('#c_wkp');
@@ -1248,13 +1257,18 @@ document.addEventListener('keydown', e => {
 // ---------- задачи на главной ----------
 async function drawTasks() {
   const box = $('#tasks'); if (!box) return;
-  const [{ data: t, error: e1 }, { data: my, error: e2 }] = await Promise.all([sb.rpc('aplp_tasks'), sb.rpc('aplp_user_tasks')]);
+  const [{ data: t, error: e1 }, { data: my, error: e2 }, { data: off }] = await Promise.all([sb.rpc('aplp_tasks'), sb.rpc('aplp_user_tasks'), sb.rpc('aplp_offshift_list')]);
   const error = e1 || e2;
   if (!$('#tasks')) return;
   if (error) return box.innerHTML = `<div class="tasks"><span class="err">Задачи не загрузились: ${esc(error.message)}</span></div>`;
   const can = ME && ['owner', 'cashier'].includes(ME.role);
   const pm = ym(t.prev);
   const items = [];
+  // оплаты, принятые не в смену (смена — среда с 17:00): подтвердить, что деньги положены в кассу
+  const DOW = ['', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб', 'вс'];
+  (off || []).forEach(o => items.push(`<div class="task"><span class="tx">💵 <b>Кв. ${esc(o.apt)}: ${lei(o.amount)} лей приняты не в смену — положите деньги в кассу</b>
+      <small>${DOW[o.dow] || ''} ${esc(o.at)}${o.by ? ' · принял(а) ' + esc(o.by) : ''}${o.receipt ? ' · квитанция № ' + esc(o.receipt) : ''}</small></span>
+      ${can ? `<button class="go" data-dep="${o.id}" data-dtx="кв. ${esc(o.apt)}, ${lei(o.amount)} лей">✓ Деньги положены в кассу</button>` : ''}</div>`));
   t.receipts.forEach(r => items.push(`<div class="task"><span class="tx">🧾 <b>Кв. ${esc(r.apt)}: квитанция ${r.sent ? 'не положена в архив' : 'не выдана жильцу и не положена в архив'}</b> — ${r.amount > 0 ? 'оплата ' + lei(r.amount) + ' лей' : 'списано из аванса'}
       <small>оплата ${esc(r.at)}${r.by ? ' · принял(а) ' + esc(r.by) : ''}${r.sent ? ' · ✓ жильцу отправлена картинкой' : ''} · бумажной копии в папке ещё нет</small></span>
       ${can ? `<a class="tb go" href="#rc=${r.id}&apt=${encodeURIComponent(r.apt)}">Открыть и распечатать</a><button data-mark="${r.id}">Уже распечатана</button>` : ''}</div>`));
@@ -1289,6 +1303,10 @@ async function drawTasks() {
       if (e) { $('#tadd_ok').disabled = false; $('#tadd_msg').innerHTML = '<span class="err">' + esc(e.message) + '</span>'; return; }
       drawTasks(); };
   };
+  box.querySelectorAll('[data-dep]').forEach(b => b.onclick = async () => {
+    if (!await askYesNo('Деньги (' + b.dataset.dtx + ') <b>положены в кассу</b>?')) return;
+    b.disabled = true; const { error: e } = await sb.rpc('aplp_offshift_confirm', { p_payment: +b.dataset.dep });
+    if (e) { b.disabled = false; return alert(e.message); } drawTasks(); });
   box.querySelectorAll('[data-udone]').forEach(b => b.onclick = async () => {
     if (!confirm('Отметить задачу выполненной? Она исчезнет с главной.')) return;
     b.disabled = true; const { error: e } = await sb.rpc('aplp_user_task_done', { p_id: +b.dataset.udone });
