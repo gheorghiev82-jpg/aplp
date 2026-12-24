@@ -911,17 +911,41 @@ async function showCash(from, to, apt) {
     const L = $('#c_list'); L.style.background = '#f8fafc'; L.style.border = '2px dashed #94a3b8';
     L.insertAdjacentHTML('afterbegin', '<p class="muted" style="margin-top:0">🔒 Только просмотр — касса закрыта.' + (owner ? ' Исправить оплату можно только «Сторно».' : '') + '</p>');
   }
+  // пересчитанная сумма наличных — обязательна при закрытии кассы
+  const cntWire = (exp) => {
+    const i = $('#c_counted'); if (!i) return;
+    if (billsSum() > 0) i.value = String(billsSum());
+    const f = () => { const v = i.value.trim(), b = Math.round(num(v) * 100), df = b - exp;
+      $('#c_cdiff').innerHTML = v === '' ? '' : df === 0 ? '<span style="color:#1f7a4d">✓ Сходится с программой</span>'
+        : '<span style="color:#c62828">⚠ ' + (df < 0 ? 'Не хватает ' + lei(-df) : 'Лишние ' + lei(df)) + ' лей (по программе ' + lei(exp) + ')</span>';
+      $('#c_dnote_w').style.display = v !== '' && df !== 0 ? '' : 'none'; };
+    i.oninput = f; f();
+  };
+  const cntGet = (exp) => {
+    const v = ($('#c_counted').value || '').trim(); if (v === '') return { err: 'Впишите, сколько наличных пересчитано' };
+    const b = Math.round(num(v) * 100); if (!(b >= 0)) return { err: 'Сумма наличных: введите число' };
+    const note = b !== exp ? ($('#c_dnote').value || '').trim() : '';
+    if (b !== exp && !note) return { err: 'Сумма не сходится — напишите пояснение' };
+    // купюры из счётчика, если сумма совпадает с ним; иначе — одной суммой (копейки — в пояснении)
+    const bills = billsSum() * 100 === b ? Object.fromEntries(BILLS.filter(x => parseInt(BQ[x] || 0, 10) > 0).map(x => [String(x), parseInt(BQ[x], 10)])) : { '1': Math.floor(b / 100) };
+    return { bani: b, bills, note: note || (b % 100 ? 'монеты ' + (b % 100) + ' бань не учтены купюрами' : '') };
+  };
   // закрытие дня
   const closed = (d.closed || []).find(x => x.day === from);
   if (from === to && !apt) {
     if (closed) $('#c_close').innerHTML = `<p style="color:#1f7a4d"><b>Касса за ${dmy(from)} закрыта</b> ${esc(closed.at)}: сумма ${lei(closed.expected)}${closed.note ? ' · ' + esc(closed.note) : ''}</p>`;
     else if (ME && ['owner', 'cashier'].includes(ME.role)) {
-      $('#c_close').innerHTML = `<p><button class="big green" id="c_do">Закрыть кассу за ${dmy(from)}</button></p><p class="err" id="c_msg"></p>`;
+      $('#c_close').innerHTML = `<div style="margin:6px 0"><label>💵 Пересчитано наличных, лей (обязательно)</label>
+        <input id="c_counted" class="must" inputmode="decimal" placeholder="сколько денег в кассе" style="max-width:260px">
+        <div id="c_cdiff" style="font-weight:bold;margin-top:4px"></div>
+        <div id="c_dnote_w" style="display:none"><label>Пояснение, почему не сходится (обязательно)</label><input id="c_dnote"></div></div><p><button class="big green" id="c_do">Закрыть кассу за ${dmy(from)}</button></p><p class="err" id="c_msg"></p>`;
+      cntWire(d.total);
       $('#c_do').onclick = async () => {
+        const cc = cntGet(d.total); if (cc.err) return $('#c_msg').textContent = cc.err;
         if (!await cashOpenCheck(from)) return;
-        if (!await askYesNo('Закрыть кассу за <b>' + dmy(from) + '</b> на сумму <b>' + lei(d.total) + ' лей</b>?<br>Отменить закрытие нельзя.')) return;
+        if (!await askYesNo('Закрыть кассу за <b>' + dmy(from) + '</b>?<br>По программе: <b>' + lei(d.total) + ' лей</b>, пересчитано: <b>' + lei(cc.bani) + ' лей</b>' + (cc.bani !== d.total ? '<br><span style="color:#c62828">Разница ' + lei(cc.bani - d.total) + ' лей</span>' : '') + '<br>Отменить закрытие нельзя.')) return;
         $('#c_do').disabled = true;
-        const { error: e } = await sb.rpc('aplp_close_day', { p_day: from, p_bills: null, p_note: '' });
+        const { error: e } = await sb.rpc('aplp_close_day', { p_day: from, p_bills: cc.bills, p_note: cc.note });
         if (e) { $('#c_do').disabled = false; $('#c_msg').textContent = e.message; return; }
         showCash(from, to, apt);
       };
@@ -938,16 +962,22 @@ async function showCash(from, to, apt) {
     else if (ME && ['owner', 'cashier'].includes(ME.role)) {
       const part = d.open_total !== d.total;
       h += `${part ? `<p class="muted">К сдаче за ещё не закрытые дни (${d.open_days}): <b>${lei(d.open_total)} лей</b></p>` : ''}
+        <div style="margin:6px 0"><label>💵 Пересчитано наличных, лей (обязательно)</label>
+        <input id="c_counted" class="must" inputmode="decimal" placeholder="сколько денег в кассе" style="max-width:260px">
+        <div id="c_cdiff" style="font-weight:bold;margin-top:4px"></div>
+        <div id="c_dnote_w" style="display:none"><label>Пояснение, почему не сходится (обязательно)</label><input id="c_dnote"></div></div>
         <p><button class="big green" id="c_pdo">Закрыть кассу за ${dmy(from)}–${dmy(endS)}</button></p>
         <p class="muted" style="margin-top:-6px">Будет закрыто дней: ${d.open_days}.${to > today ? ' Дни после сегодняшнего не закрываются.' : ''}</p><p class="err" id="c_pmsg"></p>`;
     }
     $('#c_close').innerHTML = h;
     if ($('#c_pdo')) {
+      cntWire(d.open_total);
       $('#c_pdo').onclick = async () => {
+        const cc = cntGet(d.open_total); if (cc.err) return $('#c_pmsg').textContent = cc.err;
         if (!await cashOpenCheck(from)) return;
-        if (!await askYesNo('Закрыть кассу за <b>' + dmy(from) + '–' + dmy(endS) + '</b> на сумму <b>' + lei(d.open_total) + ' лей</b>?<br>Отменить закрытие нельзя.')) return;
+        if (!await askYesNo('Закрыть кассу за <b>' + dmy(from) + '–' + dmy(endS) + '</b>?<br>По программе: <b>' + lei(d.open_total) + ' лей</b>, пересчитано: <b>' + lei(cc.bani) + ' лей</b>' + (cc.bani !== d.open_total ? '<br><span style="color:#c62828">Разница ' + lei(cc.bani - d.open_total) + ' лей</span>' : '') + '<br>Отменить закрытие нельзя.')) return;
         $('#c_pdo').disabled = true;
-        const { error: e } = await sb.rpc('aplp_close_period', { p_from: from, p_to: to, p_bills: null, p_note: '' });
+        const { error: e } = await sb.rpc('aplp_close_period', { p_from: from, p_to: to, p_bills: cc.bills, p_note: cc.note });
         if (e) { $('#c_pdo').disabled = false; $('#c_pmsg').textContent = e.message; return; }
         showCash(from, to, apt);
       };
