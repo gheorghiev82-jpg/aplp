@@ -424,6 +424,32 @@ async function showCard(apt, tab) {
 const RO_MONTHS = ['ianuarie','februarie','martie','aprilie','mai','iunie','iulie','august','septembrie','octombrie','noiembrie','decembrie'];
 const roYm = (s) => { if (!s) return ''; const [y, m] = s.split('-'); return RO_MONTHS[+m - 1] + ' ' + y; };
 const num = (v) => { const x = parseFloat(String(v).split(' ').join('').replace(',', '.')); return isNaN(x) ? 0 : x; };
+// ---- взнос «сейчас» и «с нового месяца»: в этом месяце собираем за прошлый, поэтому сейчас действует цена прошлого месяца ----
+let TARC = null;
+async function getTar() { if (!TARC) { const { data } = await sb.rpc('aplp_tariffs'); TARC = data || { services: [] }; } return TARC; }
+const MON_IN = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
+const MON_FROM = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
+const MON_FOR = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+const MON_RO = ['ianuarie', 'februarie', 'martie', 'aprilie', 'mai', 'iunie', 'iulie', 'august', 'septembrie', 'octombrie', 'noiembrie', 'decembrie'];
+function feeSplit(parts, apt, area, residents) {
+  const T = TARC || { services: [] }, t = new Date();
+  const mOf = k => { const d = new Date(t.getFullYear(), t.getMonth() + k, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+  const cur = mOf(0), prev = mOf(-1), col = mOf(1);
+  const svc = code => (T.services || []).find(x => x.code === code);
+  const pAt = (code, m) => { const s = svc(code); const h = s && [...s.history].sort((a, b) => (a.from < b.from ? 1 : -1)).find(x => x.from.slice(0, 7) <= m); return h ? h.price : null; };
+  const spec = code => { const s = svc(code); return !!(s && (s.special || []).some(x => x.apt === apt)); };
+  const one = (code, v) => { v = v || 0; const pc = pAt(code, cur), pp = pAt(code, prev); if (!v || pc == null || pp == null || pc === pp || spec(code)) return v;
+    if (code === 'area') return v === Math.round(num(area) * pc) ? Math.round(num(area) * pp) : v;
+    if (code === 'garbage') return v === (residents || 0) * pc ? (residents || 0) * pp : v;
+    return v === pc ? pp : v; };
+  const nxt = { area: parts.area || 0, repair: parts.repair || 0, garbage: parts.garbage || 0, hoz: parts.hoz || 0 };
+  const now = { area: one('area', nxt.area), repair: one('repair', nxt.repair), garbage: one('garbage', nxt.garbage), hoz: one('hoz', nxt.hoz) };
+  now.total = now.area + now.repair + now.garbage + now.hoz; nxt.total = nxt.area + nxt.repair + nxt.garbage + nxt.hoz;
+  const yy = m => m.slice(0, 4), mi = m => +m.slice(5) - 1;
+  return { now, nxt, changed: now.total !== nxt.total, rateNow: pAt('area', prev), rateNext: pAt('area', cur), gNow: pAt('garbage', prev), gNext: pAt('garbage', cur),
+    label: 'С ' + MON_FROM[mi(col)] + ' ' + yy(col) + ' (за ' + MON_FOR[mi(cur)] + ' ' + yy(cur) + ')',
+    labelRo: 'Din ' + MON_RO[mi(col)] + ' ' + yy(col) + ' (pentru ' + MON_RO[mi(cur)] + ' ' + yy(cur) + ')' };
+}
 
 // вода по общему счётчику: уже начислена в долг квартиры — показываем её как воду (новые сначала, не больше долга)
 function sharedDue(c, room) {
@@ -441,7 +467,7 @@ async function showPay(c) {
   const body = $('#tabbody') || app;
   document.querySelector('.tabs').style.display = 'none';
   body.innerHTML = 'Загружаю…';
-  const [{ data: info, error }, { data: shL }] = await Promise.all([sb.rpc('aplp_pay_info', { p_apt: c.apt }), sb.rpc('aplp_shared')]);
+  const [{ data: info, error }, { data: shL }] = await Promise.all([sb.rpc('aplp_pay_info', { p_apt: c.apt }), sb.rpc('aplp_shared'), getTar()]);
   if (error) return body.innerHTML = `<span class="err">${esc(error.message)}</span>`;
   const onShared = (shL || []).some(g => (g.apts || []).some(x => x.apt === c.apt));  // квартира на общем счётчике: показание меньше прошлого разрешено
   const key = crypto.randomUUID();
@@ -459,7 +485,10 @@ async function showPay(c) {
       <input id="shm3" inputmode="decimal" value="${String(sh.m3).replace('.', ',')}">
       <div id="shwhy_w" style="display:none"><label>Причина исправления воды по общему счётчику (обязательно)</label><input id="shwhy"></div>` : ''}
     <div class="line"><span>Аванс (учитывается в оплате)</span><b class="adv">${lei(advOf(c).adv)} лей</b></div>
-    <div class="line"><span>Взнос в месяц</span><b>${lei(fee)} лей</b></div>
+    ${(() => { const fi0 = info.fee_items || {}, FS = feeSplit({ area: fi0.area_cost, repair: fi0.repair, garbage: fi0.garbage, hoz: fi0.hoz }, c.apt, info.area, info.residents);
+      return FS.changed ? `<div class="line"><span>Взнос в месяц (сейчас)</span><b>${lei(FS.now.total)} лей</b></div>
+      <div style="color:#c62828;font-weight:bold;font-size:17px;margin:2px 0 6px">⚠ ${FS.label} — новый взнос ${lei(fee)} лей. Месяцы вперёд считаются уже по новой цене.</div>`
+        : `<div class="line"><span>Взнос в месяц</span><b>${lei(fee)} лей</b></div>`; })()}
     <div class="line"><span>Оплачено по</span><b>${ym(c.paid_through)}</b></div>
     ${waterCut(info.water_mode) ? '<p style="color:#b26a00;font-weight:bold">🚫 Вода отключена (обрезана) — за воду не начисляется.</p>' : /напрямую/.test(info.water_mode || '') ? '' : info.meters.map((m, mi) => `<label>Вода: ${esc(m.label)} (прошлое ${m.last ?? '—'}${m.month ? ', ' + m.month : ''}${m.pending != null ? '; передано заранее ' + m.pending_on : ''})${mi === 0 && sh.amt ? ` <span style="color:#c62828">— начислено${sh.from ? ' за период с ' + sh.from + ' по ' + sh.to : ''} к оплате по общему счётчику: ${String(sh.m3).replace('.', ',')} м³ (${lei(sh.amt)} лей). Внесите ${String(sh.m3).replace('.', ',')} в данные по воде</span>` : ''}</label>
       <input class="rd must" data-id="${m.id}" data-last="${m.last ?? ''}" value="${m.pending ?? ''}" inputmode="decimal" placeholder="новое показание">`).join('')}
@@ -556,6 +585,16 @@ window.addEventListener('beforeprint', () => {
 });
 window.addEventListener('afterprint', () => document.querySelectorAll('.rcwrap .rc > *').forEach(k => k.style.zoom = ''));
 
+// строка в квитанции: новая сумма взноса с ближайшего месяца сбора (что изменилось)
+function feeNextRow(FS) {
+  if (!FS || !FS.changed) return '';
+  const it = [];
+  if (FS.now.garbage !== FS.nxt.garbage) it.push(['salubritate', 'мусор', FS.nxt.garbage]);
+  if (FS.now.area !== FS.nxt.area) it.push(['suprafața', 'метраж', FS.nxt.area]);
+  if (FS.now.repair !== FS.nxt.repair) it.push(['reparație', 'ремонт', FS.nxt.repair]);
+  if (FS.now.hoz !== FS.nxt.hoz) it.push(['gospodărești', 'хоз.', FS.nxt.hoz]);
+  return `<tr class="t" style="color:#c62828"><td>${bi('⚠ ' + FS.labelRo + ': ' + it.map(z => z[0] + ' ' + lei(z[2])).join(', '), '⚠ ' + FS.label + ': ' + it.map(z => z[1] + ' ' + lei(z[2])).join(', '))}</td><td class="n">${lei(FS.nxt.total)} lei</td></tr>`;
+}
 function showReceipt(c, r, x) {
   const info = x.info || {}, fi = info.fee_items || {};
   const bal = r.balance ?? 0;
@@ -594,14 +633,15 @@ function showReceipt(c, r, x) {
     : waterCut(wm) ? 'apă deconectată / вода отключена' : /напрямую/.test(wm) ? 'direct la Apa Canal / напрямую в Apa Canal'
     : !info.meters?.length && info.norm ? 'fără contor / без счётчика: ' + (num(info.norm) * normMult(info)) + ' m³/lună / м³/мес' + (normPerApt(wm) ? ' (pe apartament / на квартиру)' : '')
     : (x.readings || []).map(m => (x.readings.length > 1 ? esc(m.label) + ' ' : '') + m.value).join(', ') + ' m³';
-  const ar = info.area ? ` (${String(info.area).replace('.', ',')} m² × ${lei(fi.rate || 0)})` : '';
+  const FS = feeSplit({ area: fi.area_cost, repair: fi.repair, garbage: fi.garbage, hoz: fi.hoz }, c.apt, info.area, info.residents);
+  const ar = info.area ? ` (${String(info.area).replace('.', ',')} m² × ${lei(FS.rateNow != null ? FS.rateNow : fi.rate || 0)})` : '';
   const feeRows = [
-    [bi('Suprafața' + ar, 'Метраж' + ar.replace('m²', 'м²')), fi.area_cost],
-    [bi('Fond de reparație', 'Ремонт'), fi.repair],
-    [bi('Salubritate' + (info.residents ? ` (${info.residents} pers.)` : ''), 'Вывоз мусора' + (info.residents ? ` (${info.residents} чел.)` : '')), fi.garbage],
-    [bi('Cheltuieli gospodărești', 'Хоз. расходы'), fi.hoz]].filter(z => z[1]);
+    [bi('Suprafața' + ar, 'Метраж' + ar.replace('m²', 'м²')), FS.now.area],
+    [bi('Fond de reparație', 'Ремонт'), FS.now.repair],
+    [bi('Salubritate' + (info.residents ? ` (${info.residents} pers.)` : ''), 'Вывоз мусора' + (info.residents ? ` (${info.residents} чел.)` : '')), FS.now.garbage],
+    [bi('Cheltuieli gospodărești', 'Хоз. расходы'), FS.now.hoz]].filter(z => z[1]);
   const rowsFee = feeRows.map(z => `<tr><td>${z[0]}</td><td class="n">${lei(z[1])} lei</td></tr>`).join('') +
-    `<tr class="t"><td>${bi('Total cotizație pe lună', 'Итого взнос в месяц')}</td><td class="n">${lei(fi.total || x.fee || 0)} lei</td></tr>`;
+    `<tr class="t"><td>${bi('Total cotizație pe lună', 'Итого взнос в месяц')}</td><td class="n">${lei(FS.now.total || fi.total || x.fee || 0)} lei</td></tr>` + feeNextRow(FS);
   const per = r.period_to ? bi(`Perioada: ${roYm(r.period_from)} – ${roYm(r.period_to)}`, `Период: ${ruYm(r.period_from)} – ${ruYm(r.period_to)}`) : bi('Perioada: —', 'Период: —');
   const pay = [
     [bi('Sold la început', 'Остаток на начало'), sgn(startBal)],
@@ -697,7 +737,7 @@ async function shareReceipt(pid, apt, btn) {
 async function showReceiptById(apt, pid) {
   app.innerHTML = '<div class="box">Загружаю квитанцию…</div>';
   const [{ data: c, error: e0 }, { data: r, error: e1 }, { data: info, error: e2 }, { data: d, error: e3 }] = await Promise.all([
-    sb.rpc('aplp_card', { p_apt: apt }), sb.rpc('aplp_receipt_data', { p_payment: pid }), sb.rpc('aplp_pay_info', { p_apt: apt }), sb.rpc('aplp_card_more', { p_apt: apt })]);
+    sb.rpc('aplp_card', { p_apt: apt }), sb.rpc('aplp_receipt_data', { p_payment: pid }), sb.rpc('aplp_pay_info', { p_apt: apt }), sb.rpc('aplp_card_more', { p_apt: apt }), getTar()]);
   const er = e0 || e1 || e2 || e3;
   if (er || !c || !r) return app.innerHTML = `<div class="box err">Ошибка: ${esc(er ? er.message : 'оплата не найдена')}</div>`;
   if (!d.last_pay || d.last_pay.id !== pid) return app.innerHTML = `<div class="box"><h2 style="margin-top:0">Кв. ${esc(apt)}: после этой оплаты была ещё одна</h2>
@@ -737,13 +777,15 @@ async function showStatement(apt) {
   const wline = waterCut(wm) ? 'apă deconectată / вода отключена' : /напрямую/.test(wm) ? 'direct la Apa Canal / напрямую в Apa Canal'
     : !ms.length && info && info.norm ? 'fără contor / без счётчика: ' + (num(info.norm) * normMult(info)) + ' m³/lună / м³/мес' + (normPerApt(wm) ? ' (pe apartament / на квартиру)' : '')
     : ms.filter(m => m.last != null).map(m => (ms.length > 1 ? esc(m.label) + ' ' : '') + m.last + ' m³' + (m.month ? ' (' + mmyy(m.month) + ')' : '')).join(', ') || '—';
-  const ar = info && info.area ? ` (${String(info.area).replace('.', ',')} m² × ${lei(fi.rate || 0)})` : '';
+  await getTar();
+  const FS = feeSplit({ area: fi.area_cost, repair: fi.repair, garbage: fi.garbage, hoz: fi.hoz }, c.apt, info && info.area, info && info.residents);
+  const ar = info && info.area ? ` (${String(info.area).replace('.', ',')} m² × ${lei(FS.rateNow != null ? FS.rateNow : fi.rate || 0)})` : '';
   const rowsFee = [
-    [bi('Suprafața' + ar, 'Метраж' + ar.replace('m²', 'м²')), fi.area_cost],
-    [bi('Fond de reparație', 'Ремонт'), fi.repair],
-    [bi('Salubritate' + (info && info.residents ? ` (${info.residents} pers.)` : ''), 'Вывоз мусора' + (info && info.residents ? ` (${info.residents} чел.)` : '')), fi.garbage],
-    [bi('Cheltuieli gospodărești', 'Хоз. расходы'), fi.hoz]].filter(z => z[1]).map(z => `<tr><td>${z[0]}</td><td class="n">${lei(z[1])} lei</td></tr>`).join('') +
-    `<tr class="t"><td>${bi('Total cotizație pe lună', 'Итого взнос в месяц')}</td><td class="n">${lei(fi.total || (info && info.fee) || 0)} lei</td></tr>`;
+    [bi('Suprafața' + ar, 'Метраж' + ar.replace('m²', 'м²')), FS.now.area],
+    [bi('Fond de reparație', 'Ремонт'), FS.now.repair],
+    [bi('Salubritate' + (info && info.residents ? ` (${info.residents} pers.)` : ''), 'Вывоз мусора' + (info && info.residents ? ` (${info.residents} чел.)` : '')), FS.now.garbage],
+    [bi('Cheltuieli gospodărești', 'Хоз. расходы'), FS.now.hoz]].filter(z => z[1]).map(z => `<tr><td>${z[0]}</td><td class="n">${lei(z[1])} lei</td></tr>`).join('') +
+    `<tr class="t"><td>${bi('Total cotizație pe lună', 'Итого взнос в месяц')}</td><td class="n">${lei(FS.now.total || fi.total || (info && info.fee) || 0)} lei</td></tr>` + feeNextRow(FS);
   const lp = d && d.last_pay;
   const rows = [
     [bi('Cotizații achitate până la', 'Взносы оплачены по'), pt ? bi(roYm(pt), ruYm(pt)) : '—'],
@@ -1853,7 +1895,10 @@ async function cardTiles(c, box) {
   const lpMonths = useArch ? Math.round(la.months || 0) : lp && lp.from && lp.to ? (+lp.to.slice(0, 4) * 12 + +lp.to.slice(5, 7)) - (+lp.from.slice(0, 4) * 12 + +lp.from.slice(5, 7)) + 1 : 0;
   const wm = F.water_mode || '—';
   const meters = d.meters || [];
-  const pr = d.parts || {}, rt = d.rates || {};
+  const pr0 = d.parts || {}, rt0 = d.rates || {};
+  await getTar();
+  const FSc = feeSplit(pr0, c.apt, c.area, c.residents);
+  const pr = Object.assign({}, pr0, FSc.now), rt = Object.assign({}, rt0, FSc.rateNow != null ? { area: FSc.rateNow } : {}, FSc.gNow != null ? { garbage: FSc.gNow } : {});
   const sp = pr.special || [];
   const feeRows = [
     ['Метраж', `${c.area ?? '—'} м² × ${lei(rt.area || 0)}`, pr.area, ex.includes('area') || conc ? 'не платит' + (conc ? ' (консильер)' : '') : sp.includes('area') ? 'особая сумма' : ''],
@@ -1906,7 +1951,8 @@ async function cardTiles(c, box) {
     <section class="csect"><h3>≡ Взнос в месяц — из чего состоит</h3><table style="max-width:700px">
       ${feeRows.map(r => `<tr><td>${r[0]}</td><td class="muted">${r[1]}${r[3] ? ' · <b style="color:#b26a00">' + r[3] + '</b>' : ''}</td><td class="r">${lei(r[2] || 0)} лей</td></tr>`).join('')}
       <tr class="tot"><td><b>Итого взнос в месяц</b></td><td></td><td class="r"><b>${lei((pr.area || 0) + (pr.repair || 0) + (pr.garbage || 0) + (pr.hoz || 0))} лей</b></td></tr></table>
-      ${d.fee != null && d.fee !== (pr.area || 0) + (pr.repair || 0) + (pr.garbage || 0) + (pr.hoz || 0) ? `<p class="muted">За текущий месяц начисляется ${lei(d.fee)} лей; новая сумма — со следующего неначисленного месяца.</p>` : ''}</section>`;
+      ${FSc.changed ? `<p style="color:#c62828;font-weight:bold;font-size:18px">⚠ ${FSc.label}: ${FSc.now.garbage !== FSc.nxt.garbage ? 'мусор ' + (c.residents ?? 0) + ' чел. × ' + lei(FSc.gNext || 0) + ' = ' + lei(FSc.nxt.garbage) + '; ' : ''}${FSc.now.area !== FSc.nxt.area ? 'метраж ' + lei(FSc.nxt.area) + '; ' : ''}${FSc.now.repair !== FSc.nxt.repair ? 'ремонт ' + lei(FSc.nxt.repair) + '; ' : ''}${FSc.now.hoz !== FSc.nxt.hoz ? 'хоз. ' + lei(FSc.nxt.hoz) + '; ' : ''}взнос будет ${lei(FSc.nxt.total)} лей</p>` : ''}
+      ${!FSc.changed && d.fee != null && d.fee !== (pr.area || 0) + (pr.repair || 0) + (pr.garbage || 0) + (pr.hoz || 0) ? `<p class="muted">За текущий месяц начисляется ${lei(d.fee)} лей; новая сумма — со следующего неначисленного месяца.</p>` : ''}</section>`;
   // Telegram
   box.querySelectorAll('.tg_t').forEach(b => b.onclick = () => { $('#tg_text').value = tgText(b.dataset.t); $('#tg_text').focus(); });
   box.querySelectorAll('.tg_go').forEach(b => b.onclick = async () => {
