@@ -2240,8 +2240,9 @@ async function showTariffs() {
       <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end">
         <label class="muted">Услуга<br><select id="t_code" style="font-size:18px;padding:8px">${S.map(s => `<option value="${s.code}">${esc(s.name)}</option>`).join('')}</select></label>
         <label class="muted">Новая цена, <span id="t_unit"></span><br><input id="t_price" class="must" inputmode="decimal" style="width:130px;font-size:18px;padding:8px"></label>
-        <label class="muted">С какого месяца<br><input id="t_from" class="must" type="month" style="font-size:18px;padding:8px"></label>
+        <label class="muted"><span id="t_flab">С какого месяца собираем по новой цене</span><br><input id="t_from" class="must" type="month" style="font-size:18px;padding:8px"></label>
       </div>
+      <div id="t_hint" style="font-size:18px;margin-top:8px;color:#1d4ed8;font-weight:bold"></div>
       <p><input id="t_note" placeholder="Комментарий (например: решение собрания от …)" style="width:100%;font-size:17px;padding:8px"></p>
       <p><button class="big" id="t_check">Проверить</button> <span class="err" id="t_err"></span></p>
       <div id="t_prev"></div></div>` : ''}
@@ -2252,17 +2253,35 @@ async function showTariffs() {
         <td class="muted">${esc(x.h.note || '')}</td><td class="muted">${esc(x.h.at || '')}</td></tr>`).join('')}</table></div>`;
   if (!owner) return;
   const minOf = c => (c === 'water' ? data.min_water : data.min_fee).slice(0, 7);
+  // взносы собираем в следующем месяце за предыдущий: в поле — месяц сбора, начисление — на месяц раньше
+  const addM = (m, n) => { const [y, mm] = m.split('-').map(Number); const d = new Date(y, mm - 1 + n, 1); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'); };
+  const MRU = ['январе', 'феврале', 'марте', 'апреле', 'мае', 'июне', 'июле', 'августе', 'сентябре', 'октябре', 'ноябре', 'декабре'];
+  const MRA = ['январь', 'февраль', 'март', 'апрель', 'май', 'июнь', 'июль', 'август', 'сентябрь', 'октябрь', 'ноябрь', 'декабрь'];
+  const inM = m => 'в ' + MRU[+m.slice(5) - 1] + ' ' + m.slice(0, 4), forM = m => 'за ' + MRA[+m.slice(5) - 1] + ' ' + m.slice(0, 4);
+  const isFee = () => $('#t_code').value !== 'water';
+  const chargeFrom = () => isFee() ? addM($('#t_from').value, -1) : $('#t_from').value;  // месяц начисления
+  const hint = () => {
+    const v = $('#t_from').value; if (!v) return $('#t_hint').innerHTML = '';
+    const c = $('#t_code').value, sv = S.find(x => x.code === c), cm = chargeFrom();
+    const old = sv && (sv.history.find(h => h.from.slice(0, 7) < cm) || {}).price;
+    const np = $('#t_price').value.trim();
+    $('#t_hint').innerHTML = isFee()
+      ? `${inM(addM(v, -1))} ${forM(addM(v, -2))} — ещё старая цена${old != null ? ' ' + lei(old) : ''}<br>${inM(v)} ${forM(cm)} — новая цена${np ? ' ' + esc(np) : ''}`
+      : `Новая цена воды — для оплат ${inM(v)} и позже`;
+  };
   const setCode = () => {
     const c = $('#t_code').value;
     $('#t_unit').textContent = TUNIT[c];
-    $('#t_from').min = minOf(c);
-    if (!$('#t_from').value || $('#t_from').value < minOf(c)) $('#t_from').value = minOf(c);
-    $('#t_prev').innerHTML = '';
+    $('#t_flab').textContent = c === 'water' ? 'С какого месяца (по дате оплаты)' : 'С какого месяца собираем по новой цене';
+    const mn = c === 'water' ? minOf(c) : addM(minOf(c), 1);
+    $('#t_from').min = mn;
+    if (!$('#t_from').value || $('#t_from').value < mn) $('#t_from').value = mn;
+    $('#t_prev').innerHTML = ''; hint();
   };
   $('#t_code').onchange = setCode; setCode();
-  ['#t_price', '#t_from'].forEach(k => { $(k).oninput = () => { $('#t_prev').innerHTML = ''; }; });
+  ['#t_price', '#t_from'].forEach(k => { $(k).oninput = () => { $('#t_prev').innerHTML = ''; hint(); }; });
   const call = async apply => {
-    const c = $('#t_code').value, price = parseFloat($('#t_price').value.replace(',', '.')), from = $('#t_from').value;
+    const c = $('#t_code').value, price = parseFloat($('#t_price').value.replace(',', '.')), from = $('#t_from').value ? chargeFrom() : '';
     $('#t_err').textContent = '';
     if (!(price >= 0)) return $('#t_err').textContent = 'Укажите новую цену';
     if (!from) return $('#t_err').textContent = 'Укажите месяц';
@@ -2273,7 +2292,7 @@ async function showTariffs() {
   $('#t_check').onclick = async () => {
     const r = await call(false); if (!r) return;
     const name = S.find(s => s.code === r.code).name;
-    let h = `<p style="font-size:19px"><b>${esc(name)}: ${lei(r.old || 0)} → ${lei(r.price)}</b> ${TUNIT[r.code]}, с <b>${ymOf(r.from)}</b>.</p>`;
+    let h = `<p style="font-size:19px"><b>${esc(name)}: ${lei(r.old || 0)} → ${lei(r.price)}</b> ${TUNIT[r.code]}, ${r.code === 'water' ? 'с <b>' + ymOf(r.from) + '</b>' : 'начисления <b>' + forM(r.from.slice(0, 7)) + '</b> и дальше — собираете <b>' + inM(addM(r.from.slice(0, 7), 1)) + '</b>'}.</p>`;
     if (r.code === 'water') h += '<p>Новая цена будет в оплатах за воду начиная с этого месяца.</p>';
     else {
       h += `<p>Месячный взнос изменится у <b>${r.apts}</b> кв., всего ${r.delta >= 0 ? '+' : '−'}${lei(Math.abs(r.delta))} лей в месяц.</p>`;
