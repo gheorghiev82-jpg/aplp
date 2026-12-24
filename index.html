@@ -821,6 +821,19 @@ async function cashAlert() {
   w.querySelectorAll('[data-ca]').forEach(b => b.onclick = () => w.remove());
   document.body.appendChild(w);
 }
+// «Взято из кассы»: в какой день взяли деньги (по умолчанию сегодня)
+function askCashDate(amt) {
+  return new Promise(res => {
+    const w = document.createElement('div');
+    w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px';
+    w.innerHTML = `<div style="background:#fff;border-radius:14px;padding:20px 22px;max-width:520px;width:100%;font-size:19px;line-height:1.4">
+      💵 <b>Взято из кассы ${lei(amt)} лей</b><br>Эта сумма будет вычтена из наличных к сдаче за этот день.
+      <div style="margin-top:12px">Когда взяли деньги: <input type="date" id="acd" value="${isoOf(new Date())}" max="${isoOf(new Date())}" style="font-size:18px;padding:6px"></div>
+      <div style="display:flex;gap:12px;justify-content:flex-end;margin-top:18px"><button class="big" data-a="0" style="background:#fff;color:#1f2937;border:1px solid #b8c0cc">Нет</button><button class="big green" data-a="1">Да, взято из кассы</button></div></div>`;
+    w.querySelectorAll('[data-a]').forEach(b => b.onclick = () => { const v = w.querySelector('#acd').value; w.remove(); res(b.dataset.a === '1' ? v : null); });
+    document.body.appendChild(w);
+  });
+}
 // перед закрытием: есть ли оплаты в программе за более ранние незакрытые дни
 async function cashOpenCheck(from) {
   const st = new Date(from + 'T12:00:00'); st.setDate(st.getDate() - 120);
@@ -848,7 +861,7 @@ async function showCash(from, to, apt) {
         <button class="big" data-q="t">Сегодня</button><button class="big" data-q="w">Неделя</button><button class="big" data-q="m">Этот месяц</button>
       </div><div id="c_sums" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px"></div><div id="c_wkw" style="text-align:center;margin-top:12px"></div><div id="c_wkp"></div></div>
     <div class="box"><div class="muted">Собрано ${from === to ? 'за ' + dmy(from) : 'с ' + dmy(from) + ' по ' + dmy(to)}${apt ? ' · кв. ' + esc(apt) : ''}</div>
-      <div class="big-sum adv" id="c_tot">…</div><div class="muted" id="c_cnt"></div><div id="c_close"></div></div>
+      <div class="big-sum adv" id="c_tot">…</div><div class="muted" id="c_cnt"></div><div id="c_out"></div><div id="c_close"></div></div>
     <div class="box" id="c_list">Загружаю…</div>
     <button id="bills_btn" class="noprint">💵 Счётчик купюр</button>
     <div id="bills" class="noprint"><b>💵 Счётчик купюр</b>
@@ -915,14 +928,20 @@ async function showCash(from, to, apt) {
   $('#bills_cls').onclick = () => { $('#bills').style.display = 'none'; };
   upd();
 
-  const [r1, r2] = await Promise.all([sb.rpc('aplp_cash', { p_from: from, p_to: to }), sb.rpc('aplp_journal', { p_from: from, p_to: to, p_apt: apt })]);
+  const [r1, r2, r3] = await Promise.all([sb.rpc('aplp_cash', { p_from: from, p_to: to }), sb.rpc('aplp_journal', { p_from: from, p_to: to, p_apt: apt }), sb.rpc('aplp_cash_out', { p_from: from, p_to: to })]);
   const error = r1.error || r2.error;
+  const out = (!r3.error && r3.data) || { items: [], total: 0, open_total: 0 };
   if (error) return $('#c_list').innerHTML = `<span class="err">${esc(error.message)}</span>`;
   const d = r1.data, rows = r2.data;
   rows.sort((x, y) => (x.paid_on + x.at < y.paid_on + y.at ? -1 : 1));
   const sum = rows.reduce((a, p) => a + p.amount, 0);
   $('#c_tot').textContent = lei(sum) + ' лей';
   $('#c_cnt').textContent = 'Оплат: ' + rows.filter(p => p.amount > 0).length;
+  // деньги, взятые из кассы на расходы (Баланс → «Взято из кассы»)
+  if (!apt && out.items.length) $('#c_out').innerHTML = `<div style="margin:10px 0;padding:10px 12px;border:2px solid #f59e0b;border-radius:10px;background:#fffbeb">
+      <b style="color:#b45309">💸 Взято из кассы на расходы: −${lei(out.total)} лей</b>
+      ${out.items.map(x => `<div style="font-size:16px">${dmy(String(x.on).slice(0, 10))} · ${esc(x.cat || '')}${x.note ? ' — ' + esc(String(x.note).slice(0, 90)) : ''} · <b>−${lei(x.amount)}</b></div>`).join('')}
+      <div style="font-size:22px;font-weight:bold;margin-top:6px">К сдаче наличными: ${lei(sum - out.total)} лей</div></div>`;
   const owner = ME && ME.role === 'owner';
   let day = '';
   $('#c_list').innerHTML = rows.length ? '<table><tr><th>Время</th><th>Кв.</th><th>За что</th><th class="r">Сумма</th><th class="noprint"></th></tr>' + rows.map(p => {
@@ -978,20 +997,8 @@ async function showCash(from, to, apt) {
   if (from === to && !apt) {
     if (closed) $('#c_close').innerHTML = `<p style="color:#1f7a4d"><b>Касса за ${dmy(from)} закрыта</b> ${esc(closed.at)}: сумма ${lei(closed.expected)}${closed.note ? ' · ' + esc(closed.note) : ''}</p>`;
     else if (ME && ['owner', 'cashier'].includes(ME.role)) {
-      $('#c_close').innerHTML = `<div style="margin:6px 0"><label style="color:#dc2626;font-weight:bold">💵 Пересчитано наличных, лей (обязательно)</label>
-        <input id="c_counted" class="must" inputmode="decimal" placeholder="сколько денег в кассе" style="max-width:260px">
-        <div id="c_cdiff" style="font-weight:bold;margin-top:4px"></div>
-        <div id="c_dnote_w" style="display:none"><label>Пояснение, почему не сходится (обязательно)</label><input id="c_dnote"></div></div><p style="text-align:center"><button class="big green" id="c_do" style="background:#16a34a;color:#fff;font-size:22px;padding:14px 26px;box-shadow:0 0 0 5px #bbf7d0,0 0 22px #22c55e">Закрыть кассу за ${dmy(from)}</button></p><p class="err" id="c_msg"></p>`;
-      cntWire(d.total);
-      $('#c_do').onclick = async () => {
-        const cc = cntGet(d.total); if (cc.err) return $('#c_msg').textContent = cc.err;
-        if (!await cashOpenCheck(from)) return;
-        if (!await askYesNo('Закрыть кассу за <b>' + dmy(from) + '</b>?<br>По программе: <b>' + lei(d.total) + ' лей</b>, пересчитано: <b>' + lei(cc.bani) + ' лей</b>' + (cc.bani !== d.total ? '<br><span style="color:#c62828">Разница ' + lei(cc.bani - d.total) + ' лей</span>' : '') + '<br>Отменить закрытие нельзя.')) return;
-        $('#c_do').disabled = true;
-        const { error: e } = await sb.rpc('aplp_close_day', { p_day: from, p_bills: cc.bills, p_note: cc.note });
-        if (e) { $('#c_do').disabled = false; $('#c_msg').textContent = e.message; return; }
-        showCash(from, to, apt);
-      };
+      const wd = new Date(from + 'T12:00:00'); wd.setDate(wd.getDate() - (wd.getDay() - 4 + 7) % 7); const wkF = isoOf(wd); wd.setDate(wd.getDate() + 6); const wkT = isoOf(wd);
+      $('#c_close').innerHTML = `<p style="text-align:center"><a class="big green" href="#cash=${wkF}&to=${wkT}" style="display:inline-block;text-decoration:none;background:#16a34a;color:#fff;font-size:22px;padding:14px 26px;box-shadow:0 0 0 5px #bbf7d0,0 0 22px #22c55e">Закрыть кассу за неделю</a></p>`;
     }
   }
   // закрытие сразу за несколько дней (неделя или любой период)
@@ -1004,21 +1011,22 @@ async function showCash(from, to, apt) {
     else if (!d.open_days) h += `<p style="color:#1f7a4d"><b>✓ Все дни с ${dmy(from)} по ${dmy(endS)} закрыты.</b></p>`;
     else if (ME && ['owner', 'cashier'].includes(ME.role)) {
       const part = d.open_total !== d.total;
-      h += `${part ? `<p class="muted">К сдаче за ещё не закрытые дни (${d.open_days}): <b>${lei(d.open_total)} лей</b></p>` : ''}
+      h += `${part || out.open_total ? `<p class="muted">К сдаче наличными за ещё не закрытые дни (${d.open_days}): <b>${lei(d.open_total - (out.open_total || 0))} лей</b></p>` : ''}
         <div style="margin:6px 0"><label style="color:#dc2626;font-weight:bold">💵 Пересчитано наличных, лей (обязательно)</label>
         <input id="c_counted" class="must" inputmode="decimal" placeholder="сколько денег в кассе" style="max-width:260px">
         <div id="c_cdiff" style="font-weight:bold;margin-top:4px"></div>
         <div id="c_dnote_w" style="display:none"><label>Пояснение, почему не сходится (обязательно)</label><input id="c_dnote"></div></div>
-        <p style="text-align:center"><button class="big green" id="c_pdo" style="background:#16a34a;color:#fff;font-size:22px;padding:14px 26px;box-shadow:0 0 0 5px #bbf7d0,0 0 22px #22c55e">Закрыть кассу за ${dmy(from)}–${dmy(endS)}</button></p>
+        <p style="text-align:center"><button class="big green" id="c_pdo" style="background:#16a34a;color:#fff;font-size:22px;padding:14px 26px;box-shadow:0 0 0 5px #bbf7d0,0 0 22px #22c55e">${new Date(from + 'T12:00:00').getDay() === 4 && to === isoOf(new Date(new Date(from + 'T12:00:00').getTime() + 6 * 864e5)) ? 'Закрыть кассу за неделю' : 'Закрыть кассу за ' + dmy(from) + '–' + dmy(endS)}</button></p>
         <p class="muted" style="margin-top:-6px">Будет закрыто дней: ${d.open_days}.${to > today ? ' Дни после сегодняшнего не закрываются.' : ''}</p><p class="err" id="c_pmsg"></p>`;
     }
     $('#c_close').innerHTML = h;
     if ($('#c_pdo')) {
-      cntWire(d.open_total);
+      const pExp = d.open_total - (out.open_total || 0);  // к сдаче: оплаты минус взятое из кассы
+      cntWire(pExp);
       $('#c_pdo').onclick = async () => {
-        const cc = cntGet(d.open_total); if (cc.err) return $('#c_pmsg').textContent = cc.err;
+        const cc = cntGet(pExp); if (cc.err) return $('#c_pmsg').textContent = cc.err;
         if (!await cashOpenCheck(from)) return;
-        if (!await askYesNo('Закрыть кассу за <b>' + dmy(from) + '–' + dmy(endS) + '</b>?<br>По программе: <b>' + lei(d.open_total) + ' лей</b>, пересчитано: <b>' + lei(cc.bani) + ' лей</b>' + (cc.bani !== d.open_total ? '<br><span style="color:#c62828">Разница ' + lei(cc.bani - d.open_total) + ' лей</span>' : '') + '<br>Отменить закрытие нельзя.')) return;
+        if (!await askYesNo('Закрыть кассу за <b>' + dmy(from) + '–' + dmy(endS) + '</b>?<br>По программе к сдаче: <b>' + lei(pExp) + ' лей</b>' + (out.open_total ? ' (оплаты ' + lei(d.open_total) + ' − взято из кассы ' + lei(out.open_total) + ')' : '') + ', пересчитано: <b>' + lei(cc.bani) + ' лей</b>' + (cc.bani !== pExp ? '<br><span style="color:#c62828">Разница ' + lei(cc.bani - pExp) + ' лей</span>' : '') + '<br>Отменить закрытие нельзя.')) return;
         $('#c_pdo').disabled = true;
         const { error: e } = await sb.rpc('aplp_close_period', { p_from: from, p_to: to, p_bills: cc.bills, p_note: cc.note });
         if (e) { $('#c_pdo').disabled = false; $('#c_pmsg').textContent = e.message; return; }
@@ -1472,8 +1480,12 @@ async function showBalance(mon) {
   if (error) return app.innerHTML = `<div class="box err">${esc(error.message)}</div>`;
   const idx = Math.max(0, L.findIndex(x => x.month === mon));
   const cur = L[idx];
-  const { data: d, error: e2 } = await sb.rpc('aplp_bal_month', { p_month: cur.month });
+  const [{ data: d, error: e2 }, { data: cashL }] = await Promise.all([sb.rpc('aplp_bal_month', { p_month: cur.month }), sb.rpc('aplp_bal_cash_list', { p_month: cur.month })]);
   if (e2) return app.innerHTML = `<div class="box err">${esc(e2.message)}</div>`;
+  const CM = {}; (cashL || []).forEach(x => CM[x.id] = x);  // статьи, деньги на которые взяты из кассы
+  const cashBtn = i => { const c = i.id && CM[i.id];
+    return c ? `<div class="bcashon" style="color:#b45309;font-weight:bold;font-size:15px;margin-bottom:4px">💵 Взято из кассы ${dmy(String(c.on).slice(0, 10))}${c.closed ? ' 🔒' : ` <button class="cbtn bcx" style="font-size:13px">отменить</button>`}</div>`
+      : `<div style="margin-bottom:4px"><button class="cbtn bcash" style="border:2px solid #b45309;color:#b45309;font-weight:bold">💵 Взято из кассы</button></div>`; };
   const nextM = (() => { const [y, m] = L[0].month.split('-').map(Number); return isoOf(new Date(y, m, 1)).slice(0, 7); })();
   const canNew = can && nextM <= isoOf(new Date()).slice(0, 7);
   // 1-го числа (и позже) новый месяц для расходов создаётся сам — один раз за попытку
@@ -1491,7 +1503,7 @@ async function showBalance(mon) {
     ? `<tr class="bli${i.confirmed === false ? ' unconf' : ''}" data-id="${i.id || ''}"><td>${gk === 'repair' ? `<input class="bl_c" type="hidden" value="${esc(i.category || '')}">`
           : `<input class="bl_c" value="${esc(i.category || '')}" placeholder="название статьи">${i.desc ? `<div class="cdesc">${esc(i.desc)}</div>` : ''}`}
         <textarea class="bl_n" rows="${rowsOf(i.note)}" placeholder="${gk === 'repair' ? (i.category && !/^Ремонт и материалы/.test(i.category) ? esc(i.category) : 'комментарий: дата, что сделано, кому заплатили') : 'примечание: дата, сумма, на что'}">${esc(i.note || '')}</textarea></td>
-        <td class="r"><input class="bl_a" value="${v(i.amount)}" inputmode="decimal" placeholder="0">${i.confirmed === false ? '<div><button class="cbtn bconf">✓ Подтвердить</button></div>' : ''}<div class="bl_st"></div>
+        <td class="r">${cashBtn(i)}<input class="bl_a" value="${v(i.amount)}" inputmode="decimal" placeholder="0">${i.confirmed === false ? '<div><button class="cbtn bconf">✓ Подтвердить</button></div>' : ''}<div class="bl_st"></div>
           ${gk !== 'repair' && i.category ? `<label class="brec" title="Каждый новый месяц эта статья появится с той же суммой — останется подтвердить или исправить"><input type="checkbox" class="bl_r"${i.recurring ? ' checked' : ''}> 🔁 каждый месяц</label>` : ''}</td></tr>`
     : (i.amount || i.note ? gk === 'repair' ? `<tr><td>${i.note ? `<div class="ntext">${esc(i.note)}</div>` : esc(i.category)}</td><td class="r">${i.amount != null ? lei(i.amount) : '—'}</td></tr>` : `<tr><td>${esc(i.category)}${i.desc ? `<div class="cdesc">${esc(i.desc)}</div>` : ''}${i.note ? `<div class="ntext">${esc(i.note)}</div>` : ''}</td><td class="r">${i.amount != null ? lei(i.amount) : '—'}</td></tr>` : '');
   app.innerHTML = `<div class="balwrap">
@@ -1550,6 +1562,19 @@ async function showBalance(mon) {
       i.onchange = () => saveRow(tr);
     });
     const bc = tr.querySelector('.bconf'); if (bc) bc.onclick = () => { tr.dataset.saved = ''; saveRow(tr); };
+    const bk = tr.querySelector('.bcash'); if (bk) bk.onclick = async () => {
+      await saveRow(tr);
+      const amt = Math.round(num(tr.querySelector('.bl_a').value) * 100);
+      if (!tr.dataset.id || !(amt > 0)) return mark(tr.querySelector('.bl_st'), false, 'сначала впишите сумму');
+      const on = await askCashDate(amt); if (!on) return;
+      const { error: e } = await sb.rpc('aplp_bal_item_cash', { p_id: +tr.dataset.id, p_on: on });
+      if (e) return mark(tr.querySelector('.bl_st'), false, e.message);
+      showBalance(cur.month); };
+    const bx = tr.querySelector('.bcx'); if (bx) bx.onclick = async () => {
+      if (!await askYesNo('Отменить отметку <b>«Взято из кассы»</b>? Сумма снова не будет вычитаться из кассы.')) return;
+      const { error: e } = await sb.rpc('aplp_bal_item_cash', { p_id: +tr.dataset.id, p_on: null });
+      if (e) return mark(tr.querySelector('.bl_st'), false, e.message);
+      showBalance(cur.month); };
     const rc = tr.querySelector('.bl_r'); if (rc) { rc.onchange = null; rc.oninput = null; rc.onclick = async () => {
       const { error: e } = await sb.rpc('aplp_bal_recurring', { p_category: tr.querySelector('.bl_c').value.trim(), p_on: rc.checked });
       mark(tr.querySelector('.bl_st'), !e, e ? e.message : (rc.checked ? '🔁 будет каждый месяц' : 'больше не повторяется')); }; }
