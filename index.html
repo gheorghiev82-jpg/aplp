@@ -872,8 +872,17 @@ async function showCash(from, to, apt) {
     const R3 = [['Сегодня', dmy(today), today, today], ['Неделя', 'чт ' + dmy(wf).slice(0, 5) + ' — ср ' + dmy(wt).slice(0, 5), wf, wt], ['Этот месяц', dmy(today.slice(0, 8) + '01').slice(3), today.slice(0, 8) + '01', today]];
     const res = await Promise.all(R3.map(x => sb.rpc('aplp_cash', { p_from: x[2], p_to: x[3] })));
     if (!$('#c_sums')) return;
-    $('#c_sums').innerHTML = R3.map((x, i) => `<a href="#cash=${x[2]}${x[3] !== x[2] ? '&to=' + x[3] : ''}" style="flex:1;min-width:150px;text-decoration:none;color:inherit;border:2px solid #cbd5e1;border-radius:12px;padding:8px 12px;background:#f8fafc">
-      <div class="muted" style="font-size:15px">${x[0]} · ${x[1]}</div><div style="font-size:24px;font-weight:bold;color:#1a56b8">${res[i].error ? '—' : lei((res[i].data || {}).total || 0)} лей</div></a>`).join('');
+    const tile = (href, title, val, red) => `<a href="${href}" style="flex:1;min-width:120px;text-decoration:none;color:inherit;border:2px solid ${red ? '#dc2626' : '#cbd5e1'};border-radius:12px;padding:8px 10px;background:${red ? '#fef2f2' : '#f8fafc'}">
+      <div class="muted" style="font-size:14px">${title}</div><div style="font-size:22px;font-weight:bold;color:${red ? '#dc2626' : '#1a56b8'}">${val} лей</div></a>`;
+    const T = res.map(r => r.error ? null : ((r.data || {}).total || 0));
+    const href = x => '#cash=' + x[2] + (x[3] !== x[2] ? '&to=' + x[3] : '');
+    // неделя без сегодняшнего дня: если больше нуля — красным
+    const yd = new Date(today + 'T12:00:00'); yd.setDate(yd.getDate() - 1); const yIso = isoOf(yd);
+    const diff = T[0] == null || T[1] == null ? null : T[1] - T[0];
+    $('#c_sums').innerHTML = tile(href(R3[0]), R3[0][0] + ' · ' + R3[0][1], T[0] == null ? '—' : lei(T[0]))
+      + tile(href(R3[1]), R3[1][0] + ' · ' + R3[1][1], T[1] == null ? '—' : lei(T[1]))
+      + tile(wf <= yIso ? '#cash=' + wf + (yIso !== wf ? '&to=' + yIso : '') : href(R3[1]), 'Неделя без сегодня', diff == null ? '—' : lei(diff), diff > 0)
+      + tile(href(R3[2]), R3[2][0] + ' · ' + R3[2][1], T[2] == null ? '—' : lei(T[2]));
   })();
   // выбор недели для закрытия (неделя кассы: четверг — среда)
   const wkPick = async () => {
