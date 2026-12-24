@@ -902,9 +902,9 @@ async function showCash(from, to, apt) {
     const clExp = (M.closed || []).reduce((a, x) => a + (x.expected || 0), 0);  // закрытые дни этого месяца (по дням)
     const clCnt = per.reduce((a, x) => a + (x.counted || 0), 0) + solo.reduce((a, x) => a + (x.counted || 0), 0);
     const opn = (M.open_total || 0) - (MO.open_total || 0);
-    $('#c_sums2').innerHTML = tile(href(R3[2]), R3[2][0] + ' · ' + R3[2][1] + ' (собрано)', T[2] == null ? '—' : lei(T[2]))
-      + tile(href(R3[2]), 'Закрыто ' + lei(clExp) + ' + не закрыто ' + lei(opn), res[2].error ? '—' : lei(clExp + opn), false, '#7c3aed')
-      + tile(href(R3[2]), 'Сдано наличными (по закрытиям)', res[2].error ? '—' : lei(clCnt), false, '#15803d');
+    $('#c_sums2').innerHTML = tile(href(R3[2]), 'За месяц ' + R3[2][1] + ' собрано по программе', T[2] == null ? '—' : lei(T[2]))
+      + tile(href(R3[2]), 'С ещё не закрытыми: закрыто ' + lei(clExp) + ' + не закрыто ' + lei(opn), res[2].error ? '—' : lei(clExp + opn), false, '#7c3aed')
+      + tile(href(R3[2]), 'Сдано наличными (закрыто)', res[2].error ? '—' : lei(clCnt), false, '#15803d');
   })();
   // выбор недели для закрытия (неделя кассы: четверг — среда)
   const wkPick = async () => {
@@ -974,7 +974,8 @@ async function showCash(from, to, apt) {
     };
   });
   // если всё выбранное уже закрыто — вместо кнопки табличка «закрыто», список только для просмотра
-  const allShut = from <= today && (from === to ? !!(d.closed || []).find(x => x.day === from) : !(d.open_days > 0 && d.open_total > 0));
+  // «закрыто» — только если кассу действительно закрывали: день закрыт, а в периоде не осталось ни одного незакрытого дня
+  const allShut = from <= today && (from === to ? !!(d.closed || []).find(x => x.day === from) : !(d.open_days > 0));
   if (allShut && !apt) {
     $('#c_wkw').innerHTML = `<div style="display:inline-block;background:#ecfdf3;border:2px solid #1f7a4d;color:#1f7a4d;border-radius:12px;padding:10px 18px;font-size:19px"><b>🔒 Касса ${from === to ? 'за ' + dmy(from) : (new Date(from + 'T12:00:00').getDay() === 4 && (new Date(to + 'T12:00:00') - new Date(from + 'T12:00:00')) / 864e5 === 6 ? 'за неделю ' : 'за период ') + dmy(from) + ' — ' + dmy(to)} закрыта.</b></div>
       <div style="margin-top:8px"><button id="c_wk" style="font-size:16px;padding:6px 12px;border-radius:8px;border:1px solid #b45309;background:#fff;color:#b45309;cursor:pointer">🗓 Выбрать другую неделю</button></div>`;
@@ -1007,7 +1008,30 @@ async function showCash(from, to, apt) {
     if (closed) $('#c_close').innerHTML = `<p style="color:#1f7a4d"><b>Касса за ${dmy(from)} закрыта</b> ${esc(closed.at)}: сумма ${lei(closed.expected)}${closed.note ? ' · ' + esc(closed.note) : ''}</p>`;
     else if (ME && ['owner', 'cashier'].includes(ME.role)) {
       const wd = new Date(from + 'T12:00:00'); wd.setDate(wd.getDate() - (wd.getDay() - 4 + 7) % 7); const wkF = isoOf(wd); wd.setDate(wd.getDate() + 6); const wkT = isoOf(wd);
-      $('#c_close').innerHTML = `<p style="text-align:center"><a class="big green" href="#cash=${wkF}&to=${wkT}" style="display:inline-block;text-decoration:none;background:#16a34a;color:#fff;font-size:22px;padding:14px 26px;box-shadow:0 0 0 5px #bbf7d0,0 0 22px #22c55e">Закрыть кассу за неделю</a></p>`;
+      // на странице дня закрывается вся неделя (чт — ср) с обязательным пересчётом наличных
+      const wkE = wkT < today ? wkT : today;
+      const [wc, wo] = await Promise.all([sb.rpc('aplp_cash', { p_from: wkF, p_to: wkT }), sb.rpc('aplp_cash_out', { p_from: wkF, p_to: wkT })]);
+      const W = wc.data || {}, WO = (!wo.error && wo.data) || { open_total: 0 };
+      const wExp = (W.open_total || 0) - (WO.open_total || 0);
+      if (!W.open_days) $('#c_close').innerHTML = `<p style="color:#1f7a4d"><b>✓ Касса за неделю ${dmy(wkF)} — ${dmy(wkT)} закрыта.</b></p>`;
+      else {
+        $('#c_close').innerHTML = `<p class="muted">Неделя ${dmy(wkF)} — ${dmy(wkT)}: к сдаче наличными за незакрытые дни (${W.open_days}) <b>${lei(wExp)} лей</b>${WO.open_total ? ' (оплаты ' + lei(W.open_total) + ' − взято из кассы ' + lei(WO.open_total) + ')' : ''}</p>
+        <div style="margin:6px 0"><label style="color:#dc2626;font-weight:bold">💵 Пересчитано наличных, лей (обязательно)</label>
+        <input id="c_counted" class="must" inputmode="decimal" placeholder="сколько денег в кассе" style="max-width:260px">
+        <div id="c_cdiff" style="font-weight:bold;margin-top:4px"></div>
+        <div id="c_dnote_w" style="display:none"><label>Пояснение, почему не сходится (обязательно)</label><input id="c_dnote"></div></div>
+        <p style="text-align:center"><button class="big green" id="c_wdo" style="background:#16a34a;color:#fff;font-size:22px;padding:14px 26px;box-shadow:0 0 0 5px #bbf7d0,0 0 22px #22c55e">Закрыть кассу за неделю</button></p><p class="err" id="c_wmsg"></p>`;
+        cntWire(wExp);
+        $('#c_wdo').onclick = async () => {
+          const cc = cntGet(wExp); if (cc.err) return $('#c_wmsg').textContent = cc.err;
+          if (!await cashOpenCheck(wkF)) return;
+          if (!await askYesNo('Закрыть кассу за неделю <b>' + dmy(wkF) + '–' + dmy(wkE) + '</b>?<br>По программе к сдаче: <b>' + lei(wExp) + ' лей</b>, пересчитано: <b>' + lei(cc.bani) + ' лей</b>' + (cc.bani !== wExp ? '<br><span style="color:#c62828">Разница ' + lei(cc.bani - wExp) + ' лей</span>' : '') + '<br>Отменить закрытие нельзя.')) return;
+          $('#c_wdo').disabled = true;
+          const { error: e } = await sb.rpc('aplp_close_period', { p_from: wkF, p_to: wkT, p_bills: cc.bills, p_note: cc.note });
+          if (e) { $('#c_wdo').disabled = false; $('#c_wmsg').textContent = e.message; return; }
+          showCash(from, to, apt);
+        };
+      }
     }
   }
   // закрытие сразу за несколько дней (неделя или любой период)
