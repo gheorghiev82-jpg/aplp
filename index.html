@@ -796,6 +796,31 @@ function askYesNo(html) {
     document.body.appendChild(w);
   });
 }
+// на главной: если за прошедшие дни есть оплаты, а касса не закрыта — красное окно (при каждом заходе на главную)
+async function cashAlert() {
+  const y = new Date(); y.setDate(y.getDate() - 1); const t = isoOf(y);
+  if (t < CASH_START) return;
+  const [c, j] = await Promise.all([sb.rpc('aplp_cash', { p_from: CASH_START, p_to: t }), sb.rpc('aplp_journal', { p_from: CASH_START, p_to: t, p_apt: '' })]);
+  if (c.error || j.error || !$('#tasks') || document.getElementById('cash_alert')) return;
+  const shut = new Set(((c.data || {}).closed || []).map(x => x.day)), by = {};
+  (j.data || []).filter(p => p.source !== 'import' && !shut.has(p.paid_on)).forEach(p => {
+    const x = by[p.paid_on] = by[p.paid_on] || { n: 0, sum: 0 }; if (p.amount > 0 && !p.reversed) x.n++; x.sum += p.amount; });
+  const days = Object.keys(by).filter(k => by[k].n > 0).sort();
+  if (!days.length) return;
+  // неделя кассы (чт — ср), в которую попадает первый незакрытый день
+  const f = new Date(days[0] + 'T12:00:00'); f.setDate(f.getDate() - (f.getDay() - 4 + 7) % 7); const wf = isoOf(f); f.setDate(f.getDate() + 6); const wt = isoOf(f);
+  const w = document.createElement('div'); w.id = 'cash_alert';
+  w.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.5);z-index:9998;display:flex;align-items:center;justify-content:center;padding:16px';
+  w.innerHTML = `<div style="background:#fff;border:4px solid #dc2626;border-radius:16px;padding:22px 24px;max-width:560px;width:100%;font-size:19px;line-height:1.45;box-shadow:0 10px 40px rgba(0,0,0,.35)">
+    <div style="color:#dc2626;font-size:30px;font-weight:bold;text-align:center">⚠ ВНИМАНИЕ! Касса не закрыта</div>
+    <p style="margin:12px 0 6px">Есть принятые оплаты за дни, по которым касса ещё не закрыта:</p>
+    <div style="color:#b91c1c;font-weight:bold">${days.map(k => '• ' + dmy(k) + ' — оплат: ' + by[k].n + ', ' + lei(by[k].sum) + ' лей').join('<br>')}</div>
+    <div style="display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:18px">
+      <a class="big green" href="#cash=${wf}&to=${wt}" data-ca="go" style="text-decoration:none;display:inline-block">Перейти к закрытию кассы</a>
+      <button class="big" data-ca="x" style="background:#fff;color:#1f2937;border:1px solid #b8c0cc">Закрыть сообщение</button></div></div>`;
+  w.querySelectorAll('[data-ca]').forEach(b => b.onclick = () => w.remove());
+  document.body.appendChild(w);
+}
 // перед закрытием: есть ли оплаты в программе за более ранние незакрытые дни
 async function cashOpenCheck(from) {
   const st = new Date(from + 'T12:00:00'); st.setDate(st.getDate() - 120);
@@ -1062,7 +1087,7 @@ function showHome() {
       <div class="htools"><div class="calbox" id="cal"></div><div class="calcbox" id="calc"></div></div></div></div>`;
   $('#pmb').onclick = () => { window.PLAN_M = !window.PLAN_M; showHome(); };
   app.querySelectorAll('[data-pv]').forEach(b => b.onclick = () => { window.PLAN_V = b.dataset.pv; app.querySelectorAll('[data-pv]').forEach(x => x.classList.toggle('on', x === b)); planColors(); });
-  drawTasks(); drawCal(); drawCalc(); planColors();
+  drawTasks(); drawCal(); drawCalc(); planColors(); cashAlert();
 }
 
 // раскраска плана: кто проживает / группы плательщиков
