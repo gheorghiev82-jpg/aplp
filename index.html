@@ -2265,14 +2265,14 @@ async function showTariffs() {
     const c = $('#t_code').value, sv = S.find(x => x.code === c), cm = chargeFrom();
     const old = sv && (sv.history.find(h => h.from.slice(0, 7) < cm) || {}).price;
     const np = $('#t_price').value.trim();
-    $('#t_hint').innerHTML = isFee()
-      ? `${inM(addM(v, -1))} ${forM(addM(v, -2))} — ещё старая цена${old != null ? ' ' + lei(old) : ''}<br>${inM(v)} ${forM(cm)} — новая цена${np ? ' ' + esc(np) : ''}`
-      : `Новая цена воды — для оплат ${inM(v)} и позже`;
+    // для всех услуг одинаково: в месяце сбора берём уже новую цену (вода считается по дате оплаты, поэтому её месяц не сдвигается)
+    const old2 = isFee() ? old : sv && (sv.history.find(h => h.from.slice(0, 7) < v) || {}).price;
+    $('#t_hint').innerHTML = `${inM(addM(v, -1))} ${forM(addM(v, -2))} — ещё старая цена${old2 != null ? ' ' + lei(old2) : ''}<br>${inM(v)} ${forM(addM(v, -1))} — новая цена${np ? ' ' + esc(np) : ''}`;
   };
   const setCode = () => {
     const c = $('#t_code').value;
     $('#t_unit').textContent = TUNIT[c];
-    $('#t_flab').textContent = c === 'water' ? 'С какого месяца (по дате оплаты)' : 'С какого месяца собираем по новой цене';
+    $('#t_flab').textContent = 'С какого месяца собираем по новой цене';
     const mn = c === 'water' ? minOf(c) : addM(minOf(c), 1);
     $('#t_from').min = mn;
     if (!$('#t_from').value || $('#t_from').value < mn) $('#t_from').value = mn;
@@ -2292,8 +2292,8 @@ async function showTariffs() {
   $('#t_check').onclick = async () => {
     const r = await call(false); if (!r) return;
     const name = S.find(s => s.code === r.code).name;
-    let h = `<p style="font-size:19px"><b>${esc(name)}: ${lei(r.old || 0)} → ${lei(r.price)}</b> ${TUNIT[r.code]}, ${r.code === 'water' ? 'с <b>' + ymOf(r.from) + '</b>' : 'начисления <b>' + forM(r.from.slice(0, 7)) + '</b> и дальше — собираете <b>' + inM(addM(r.from.slice(0, 7), 1)) + '</b>'}.</p>`;
-    if (r.code === 'water') h += '<p>Новая цена будет в оплатах за воду начиная с этого месяца.</p>';
+    let h = `<p style="font-size:19px"><b>${esc(name)}: ${lei(r.old || 0)} → ${lei(r.price)}</b> ${TUNIT[r.code]}, ${r.code === 'water' ? 'собираете <b>' + inM(r.from.slice(0, 7)) + '</b> (' + forM(addM(r.from.slice(0, 7), -1)) + ') и дальше' : 'начисления <b>' + forM(r.from.slice(0, 7)) + '</b> и дальше — собираете <b>' + inM(addM(r.from.slice(0, 7), 1)) + '</b>'}.</p>`;
+    if (r.code === 'water') h += '<p>Новая цена воды будет во всех оплатах, принятых начиная с этого месяца.</p>';
     else {
       h += `<p>Месячный взнос изменится у <b>${r.apts}</b> кв., всего ${r.delta >= 0 ? '+' : '−'}${lei(Math.abs(r.delta))} лей в месяц.</p>`;
       if (r.examples.length) h += '<p class="muted">Например: ' + r.examples.map(x => `кв. ${esc(x.apt)}: ${lei(x.old_fee)} → <b>${lei(x.new_fee)}</b>`).join('; ') + '.</p>';
