@@ -495,7 +495,16 @@ async function showPay(c) {
       <input class="rd must" data-id="${m.id}" data-last="${m.last ?? ''}" value="${m.pending ?? ''}" inputmode="decimal" placeholder="новое показание">`).join('')}
     ${noMeter ? `<label>Вода без счётчика, м³ <span class="muted" style="font-weight:normal">— по норме ${normPerApt(info.water_mode) ? esc(info.norm) + ' м³ на квартиру' : esc(info.norm) + ' м³ × ' + (info.residents || 1) + ' чел. = ' + normM + ' м³'} в месяц; можно вписать другое число</span></label><input id="norm" class="must" inputmode="decimal" value="${Math.round(normM * unpaid * 1000) / 1000}">` : ''}
     ${info.water_mode && /напрямую/.test(info.water_mode) ? '<p style="color:#1d4ed8;font-weight:bold">🔒 Воду платит напрямую в Apa Canal — показания счётчиков не вносятся' + (info.meters.length ? ' (счётчики заблокированы)' : '') + '.</p>' : ''}
-    <label>Сколько месяцев взносов оплачивает</label><input id="months" inputmode="numeric" value="${unpaid}">
+    <label>За сколько месяцев взносов платит сейчас <span class="muted" style="font-weight:normal">(обычно не трогать — программа ставит сама)</span></label>
+    <details style="margin:2px 0 6px;font-size:16px"><summary style="cursor:pointer;color:#1d4ed8">❓ Что это за поле — нажмите, чтобы прочитать</summary>
+      <div style="background:#f8fafc;border:1px solid #cbd5e1;border-radius:8px;padding:8px 12px;margin-top:6px;line-height:1.45">
+        Взнос — ежемесячная плата за квартиру (метраж, ремонт, мусор, хоз. расходы). Каждый месяц он записывается жильцу в долг.
+        Это поле говорит программе, <b>за сколько таких месяцев человек платит сейчас</b>.<br>
+        <b>1. Жилец должен.</b> Не платил за октябрь и ноябрь — программа сама поставит <b>2</b>. Ничего не меняйте.<br>
+        <b>2. Жилец ничего не должен.</b> В поле <b>0</b> — платит только то, что уже начислено (например, воду). Ничего не меняйте.<br>
+        <b>3. Хочет заплатить заранее.</b> «Оплачу сразу декабрь и январь» — поставьте <b>2</b>, взносы за эти месяцы добавятся в «К оплате».<br>
+        <b>Коротко:</b> меняйте число, только когда человек сам просит заплатить вперёд.</div></details>
+    <input id="months" inputmode="numeric" value="${unpaid}">
     <div class="line"><span>Вода</span><b id="w">0,00</b></div>
     <div class="line"><span>Взносы вперёд (сверх долга)</span><b id="ahead">0,00</b></div>
     <div class="line"><span>К оплате</span><span class="sum" id="due">0,00</span></div>
