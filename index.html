@@ -469,6 +469,7 @@ async function showPay(c) {
   body.innerHTML = 'Загружаю…';
   const [{ data: info, error }, { data: shL }] = await Promise.all([sb.rpc('aplp_pay_info', { p_apt: c.apt }), sb.rpc('aplp_shared'), getTar()]);
   if (error) return body.innerHTML = `<span class="err">${esc(error.message)}</span>`;
+  if (/Нет счётчика/.test(info.water_mode || '')) info.meters = [];  // режим «нет счётчика»: старые счётчики не используются, вода по норме
   const onShared = (shL || []).some(g => (g.apts || []).some(x => x.apt === c.apt));  // квартира на общем счётчике: показание меньше прошлого разрешено
   const key = crypto.randomUUID();
   const price = info.water_price || 0, fee = info.fee || 0;
@@ -597,6 +598,7 @@ function feeNextRow(FS) {
 }
 function showReceipt(c, r, x) {
   const info = x.info || {}, fi = info.fee_items || {};
+  if (/Нет счётчика/.test(info.water_mode || '')) info.meters = [];
   const bal = r.balance ?? 0;
   const sgn = v => v > 0.4 ? 'avans / аванс +' + lei(v) : v < -0.4 ? 'datorie / долг −' + lei(-v) : '0';
   const now = new Date(), stamp = now.toLocaleDateString('ro-RO');
@@ -773,7 +775,7 @@ async function showStatement(apt) {
   const extras = Object.values(xs).filter(x => x.amt > 0).sort((a, z) => (a.d < z.d ? -1 : 1))
     .map(x => { const a = Math.min(x.amt, room); room -= a; return Object.assign({}, x, { amt: a }); }).filter(x => x.amt > 0);
   const other = Math.max(0, debt - fees - extras.reduce((a, x) => a + x.amt, 0));
-  const wm = (info && info.water_mode) || '', ms = (info && info.meters) || [];
+  const wm = (info && info.water_mode) || '', ms = /Нет счётчика/.test(wm) ? [] : (info && info.meters) || [];
   const wline = waterCut(wm) ? 'apă deconectată / вода отключена' : /напрямую/.test(wm) ? 'direct la Apa Canal / напрямую в Apa Canal'
     : !ms.length && info && info.norm ? 'fără contor / без счётчика: ' + (num(info.norm) * normMult(info)) + ' m³/lună / м³/мес' + (normPerApt(wm) ? ' (pe apartament / на квартиру)' : '')
     : ms.filter(m => m.last != null).map(m => (ms.length > 1 ? esc(m.label) + ' ' : '') + m.last + ' m³' + (m.month ? ' (' + mmyy(m.month) + ')' : '')).join(', ') || '—';
@@ -1901,7 +1903,7 @@ async function cardTiles(c, box) {
   const lp = useArch ? null : lp0, lpD = useArch ? la : lp0;
   const lpMonths = useArch ? Math.round(la.months || 0) : lp && lp.from && lp.to ? (+lp.to.slice(0, 4) * 12 + +lp.to.slice(5, 7)) - (+lp.from.slice(0, 4) * 12 + +lp.from.slice(5, 7)) + 1 : 0;
   const wm = F.water_mode || '—';
-  const meters = d.meters || [];
+  const meters = /Нет счётчика/.test(F.water_mode || '') ? [] : d.meters || [];  // «нет счётчика» — старые счётчики не показываем
   const pr0 = d.parts || {}, rt0 = d.rates || {};
   await getTar();
   const FSc = feeSplit(pr0, c.apt, c.area, c.residents);
@@ -2177,7 +2179,7 @@ async function showReadings(apt, house) {
     let h = `<p style="font-size:19px"><b>Кв. ${esc(d.apt)}</b> ${esc(d.name || '')} · <span class="muted">${esc(mode || 'учёт воды не указан')}</span></p>`;
     if (waterCut(mode)) h += '<p style="color:#b26a00;font-weight:bold">🚫 Вода в квартире отключена (обрезана) — показания не нужны.</p>';
     else if (/напрямую/.test(mode)) h += '<p style="color:#1d4ed8;font-weight:bold">🔒 Воду платит напрямую в Apa Canal — показания счётчиков не вносятся' + (d.meters.length ? ' (счётчики заблокированы)' : '') + '.</p>';
-    else if (!d.meters.length) h += '<p>У квартиры нет счётчика' + (/напрямую/.test(mode) ? ' — воду платит напрямую в Apa Canal.' : /Нет счётчика/.test(mode) ? ' — вода считается по норме.' : '.') + '</p>';
+    else if (!d.meters.length || /Нет счётчика/.test(mode)) h += '<p>У квартиры нет счётчика' + (/напрямую/.test(mode) ? ' — воду платит напрямую в Apa Canal.' : /Нет счётчика/.test(mode) ? ' — вода считается по норме.' : '.') + '</p>';
     else if (canWrite) {
       h += d.meters.map(m => `<label>${esc(m.label)}: прошлое <b>${m.last ?? '—'}</b>${m.month ? ' (' + m.month + ')' : ''}${m.pending ? ` · уже передано <b>${m.pending.value}</b> на ${dmy(m.pending.read_on)}` : ''}</label>
         <input class="rnew must" data-id="${m.id}" data-last="${m.pending ? m.pending.value : (m.last ?? '')}" data-base="${m.last ?? ''}" inputmode="decimal" placeholder="новое показание, м³" style="width:220px">
